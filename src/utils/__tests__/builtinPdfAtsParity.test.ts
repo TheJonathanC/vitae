@@ -43,19 +43,35 @@ function runCargoParityCompile(outDir: string, resumeDataJson: string): void {
     VITAE_PARITY_OUT_DIR: outDir,
     VITAE_PARITY_RESUME_DATA_JSON: resumeDataJson,
   };
-  const cargoCmd =
-    "cargo test --offline --manifest-path src-tauri/Cargo.toml --test builtin_pdf_parity compile_builtin_pdfs_for_parity";
-  if (process.platform === "win32" && fs.existsSync(VCVARS64_PATH)) {
-    execSync(`call "${VCVARS64_PATH}" && ${cargoCmd}`, {
-      stdio: "pipe",
-      shell: "cmd.exe",
-      env,
-    });
-  } else {
-    execSync(cargoCmd, {
-      stdio: "pipe",
-      env,
-    });
+  const baseArgs =
+    "--manifest-path src-tauri/Cargo.toml --test builtin_pdf_parity compile_builtin_pdfs_for_parity";
+  const execCargo = (offline: boolean) => {
+    const cargoCmd = offline
+      ? `cargo test --offline ${baseArgs}`
+      : `cargo test ${baseArgs}`;
+    if (process.platform === "win32" && fs.existsSync(VCVARS64_PATH)) {
+      execSync(`call "${VCVARS64_PATH}" && ${cargoCmd}`, {
+        stdio: "pipe",
+        shell: "cmd.exe",
+        env,
+      });
+    } else {
+      execSync(cargoCmd, {
+        stdio: "pipe",
+        env,
+      });
+    }
+  };
+
+  if (process.env.CI) {
+    execCargo(false);
+    return;
+  }
+
+  try {
+    execCargo(true);
+  } catch {
+    execCargo(false);
   }
 }
 

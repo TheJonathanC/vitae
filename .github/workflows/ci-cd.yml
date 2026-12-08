@@ -56,11 +56,11 @@ jobs:
       - name: Run TypeScript type check
         run: npx tsc --noEmit
 
-      - name: Run Frontend unit tests (Vitest)
-        run: npm test
-
       - name: Run Backend unit tests (Cargo)
         run: cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture
+
+      - name: Run Frontend unit tests (Vitest)
+        run: npm test
 
   build-and-release:
     name: Build & Publish Release
