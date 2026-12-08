@@ -18,6 +18,9 @@ import {
   CompilationResult,
   Template,
   ResumeData,
+  EnginePreference,
+  EffectiveEngine,
+  TexStatus,
 } from "./types";
 import { BUILTIN_TEMPLATES } from "./utils/templatePresets";
 import {
@@ -28,6 +31,8 @@ import {
 } from "./utils/templateEngine";
 import { ImportedData, mergeImportedData } from "./utils/latexImport";
 import { getStoredChannel } from "./utils/updates";
+import { loadSetupState, saveSetupState, SetupState } from "./utils/setupState";
+import { latexToPdfSpec } from "./utils/latexToPdfSpec";
 import { isModalOpen } from "./hooks/useDialog";
 import {
   IconSplit,
@@ -41,6 +46,8 @@ import {
   IconUser,
 } from "./components/Icons";
 import "./App.css";
+
+type SettingsTabId = "engine" | "latex" | "ai" | "updates";
 
 // Monaco is large and only needed for the LaTeX source view.
 const Editor = lazy(() => import("./components/Editor"));
@@ -80,6 +87,30 @@ function readSplitRatio(): number {
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+function computeEffectiveEngine(
+  preference: EnginePreference,
+  installed: boolean
+): EffectiveEngine {
+  if (preference === "builtin") return "builtin";
+  if (preference === "latex") return "latex";
+  return installed ? "latex" : "builtin";
+}
+
+function detectPlatformFallback(): TexStatus["platform"] {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent.toLowerCase() : "";
+  if (ua.includes("win")) return "windows";
+  if (ua.includes("mac")) return "macos";
+  return "linux";
+}
+
+function isTexStatusObject(value: unknown): value is TexStatus {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as TexStatus).installed === "boolean"
+  );
+}
+
 function App() {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [documentsLoaded, setDocumentsLoaded] = useState(false);
@@ -100,14 +131,21 @@ function App() {
   const [showDetails, setShowDetails] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [setupState, setSetupState] = useState<SetupState>(() => loadSetupState());
+  const [enginePreference, setEnginePreference] = useState<EnginePreference>(
+    () => setupState.enginePreference
+  );
   const [showSetup, setShowSetup] = useState(false);
+  const [texStatus, setTexStatus] = useState<TexStatus | null>(null);
   const [latexInstalled, setLatexInstalled] = useState(true);
+  const [texChecked, setTexChecked] = useState(false);
   const [latexErrors, setLatexErrors] = useState<LatexError[]>([]);
   // Builds run off the UI thread, so keeping the preview current is the default.
   const [autoCompile, setAutoCompile] = useState<boolean>(() => {
     return localStorage.getItem("vitae_auto_compile") !== "false";
   });
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabId>("engine");
   const [showMyDetails, setShowMyDetails] = useState(false);
   const [showAts, setShowAts] = useState(false);
   const [updateChannel, setUpdateChannel] = useState<string>(getStoredChannel);
@@ -124,6 +162,7 @@ function App() {
 
   const isCompilingRef = useRef(false);
   const queuedCompileRef = useRef(false);
+  const hasCheckedLatexRef = useRef(false);
 
   const currentDocRef = useRef<Document | null>(currentDocument);
   currentDocRef.current = currentDocument;
@@ -133,6 +172,21 @@ function App() {
 
   const latexInstalledRef = useRef(latexInstalled);
   latexInstalledRef.current = latexInstalled;
+
+  const enginePreferenceRef = useRef(enginePreference);
+  enginePreferenceRef.current = enginePreference;
+
+  const effectiveEngine = computeEffectiveEngine(enginePreference, latexInstalled);
+  const canCompile = effectiveEngine === "builtin" || latexInstalled;
+
+  const effectiveEngineRef = useRef<EffectiveEngine>(effectiveEngine);
+  effectiveEngineRef.current = effectiveEngine;
+
+  const templatesRef = useRef<Template[]>(templates);
+  templatesRef.current = templates;
+
+  const resumeDataRef = useRef<ResumeData>(resumeData);
+  resumeDataRef.current = resumeData;
 
   const isSourceDetached = resumeData.sourceEditedManually === true;
 
@@ -144,6 +198,9 @@ function App() {
     }
     return templates[0] || BUILTIN_TEMPLATES[0];
   }, [currentDocument?.template_id, templates]);
+
+  const activeTemplateRef = useRef<Template>(activeTemplate);
+  activeTemplateRef.current = activeTemplate;
 
   // Extracted custom fields from active template
   const extractedAnalysis = useMemo(() => {
@@ -212,7 +269,7 @@ function App() {
   flushSaveRef.current = flushSave;
 
   useEffect(() => {
-    checkLatexInstallation();
+    checkLatexInstallation(true);
     loadTemplates();
     loadDocuments();
 
@@ -269,6 +326,14 @@ function App() {
     templateId: string | null | undefined,
     resumeDataString: string | null | undefined
   ) => {
+    if (currentDocRef.current && currentDocRef.current.id === docId) {
+      currentDocRef.current = {
+        ...currentDocRef.current,
+        content,
+        template_id: templateId,
+        resume_data: resumeDataString,
+      };
+    }
     setCurrentDocument((prev) =>
       prev && prev.id === docId
         ? {
@@ -384,7 +449,11 @@ function App() {
     if (imported) data = mergeImportedData(data, imported);
 
     // A freshly imported template isn't in `templates` until the reload finishes.
+    if (!templatesRef.current.some((t) => t.id === template.id)) {
+      templatesRef.current = [...templatesRef.current, template];
+    }
     setTemplates((prev) => (prev.some((t) => t.id === template.id) ? prev : [...prev, template]));
+    resumeDataRef.current = data;
     setResumeData(data);
     updateDocumentStateAndQueueSave(
       currentDocument.id,
@@ -395,11 +464,11 @@ function App() {
 
     // Show the new template right away
     setTimeout(() => {
-      compileLatex();
+      compileDocument();
     }, 300);
   };
 
-  const compileLatex = useCallback(async () => {
+  const compileDocument = useCallback(async (overrideEngine?: EffectiveEngine) => {
     const doc = currentDocRef.current;
     if (!doc) return;
 
@@ -409,37 +478,62 @@ function App() {
     }
 
     let contentToCompile = doc.content;
+    let resumeDataToCompile = JSON.stringify(resumeDataRef.current);
     if (pendingSaveRef.current && pendingSaveRef.current.id === doc.id) {
       contentToCompile = pendingSaveRef.current.content;
+      if (pendingSaveRef.current.resume_data) {
+        resumeDataToCompile = pendingSaveRef.current.resume_data;
+      }
     }
 
     const saved = await flushSaveRef.current();
     if (saved && saved.id === doc.id) {
       contentToCompile = saved.content;
+      if (saved.resume_data) {
+        resumeDataToCompile = saved.resume_data;
+      }
     }
 
-    if (!latexInstalledRef.current) {
+    const engine = overrideEngine ?? effectiveEngineRef.current;
+    if (engine === "latex" && !latexInstalledRef.current) {
       return;
     }
 
-    const charCount = contentToCompile.length;
-    if (charCount > 10000 && !autoCompileRef.current) {
-      const proceed = confirm(
-        `This document has ${charCount.toLocaleString()} characters, so building it may take a while. Continue?`
-      );
-      if (!proceed) return;
+    if (engine === "latex") {
+      const charCount = contentToCompile.length;
+      if (charCount > 10000 && !autoCompileRef.current) {
+        const proceed = confirm(
+          `This document has ${charCount.toLocaleString()} characters, so building it may take a while. Continue?`
+        );
+        if (!proceed) return;
+      }
     }
 
     isCompilingRef.current = true;
     setIsCompiling(true);
 
     try {
-      const result = await invoke<CompilationResult>("compile_latex", {
-        id: doc.id,
-        content: contentToCompile,
-      });
+      let result: CompilationResult;
+      if (engine === "builtin") {
+        const tpl =
+          (doc.template_id && templatesRef.current.find((t) => t.id === doc.template_id)) ||
+          activeTemplateRef.current;
+        const pdfSpec = tpl.pdf_spec?.trim()
+          ? tpl.pdf_spec
+          : JSON.stringify(latexToPdfSpec(tpl.content).spec);
+        result = await invoke<CompilationResult>("compile_builtin_pdf", {
+          id: doc.id,
+          pdfSpec,
+          resumeData: resumeDataToCompile,
+        });
+      } else {
+        result = await invoke<CompilationResult>("compile_latex", {
+          id: doc.id,
+          content: contentToCompile,
+        });
+      }
 
-      // The user may have switched documents while pdflatex was running.
+      // The user may have switched documents while compiling was running.
       if (currentDocRef.current?.id !== doc.id) return;
 
       setLatexErrors(result.errors);
@@ -462,7 +556,7 @@ function App() {
       if (queuedCompileRef.current) {
         queuedCompileRef.current = false;
         setTimeout(() => {
-          compileLatex();
+          compileDocument();
         }, 50);
       }
     }
@@ -470,28 +564,173 @@ function App() {
 
   // Keep the preview up to date while editing
   useEffect(() => {
-    if (!autoCompile || !currentDocument || !latexInstalled) return;
+    if (!autoCompile || !currentDocument || !texChecked || !canCompile) return;
 
     const timer = setTimeout(() => {
-      compileLatex();
+      compileDocument();
     }, AUTO_UPDATE_DELAY_MS);
 
     return () => clearTimeout(timer);
-  }, [currentDocument?.id, currentDocument?.content, autoCompile, latexInstalled, compileLatex]);
+  }, [
+    currentDocument?.id,
+    currentDocument?.content,
+    currentDocument?.resume_data,
+    currentDocument?.template_id,
+    activeTemplate?.pdf_spec,
+    autoCompile,
+    texChecked,
+    canCompile,
+    effectiveEngine,
+    compileDocument,
+  ]);
 
-  const checkLatexInstallation = async () => {
-    try {
-      const installed = await invoke<boolean>("check_latex_installed");
-      setLatexInstalled(installed);
+  const checkLatexInstallation = useCallback(
+    async (isStartup = false, autoCompileOnFlip = true): Promise<TexStatus | null> => {
+      try {
+        let nextStatus: TexStatus | null = null;
+        try {
+          const detailed = await invoke<TexStatus | null | undefined>("get_tex_status");
+          if (isTexStatusObject(detailed)) {
+            nextStatus = detailed;
+          }
+        } catch {
+          // Fall back to legacy check_latex_installed below.
+        }
 
-      const hasSeenSetup = localStorage.getItem("vitae_setup_complete");
-      if (!installed && !hasSeenSetup) {
-        setShowSetup(true);
+        if (!nextStatus) {
+          const legacy = await invoke<boolean | TexStatus | null | undefined>(
+            "check_latex_installed"
+          );
+          if (isTexStatusObject(legacy)) {
+            nextStatus = legacy;
+          } else if (typeof legacy === "boolean") {
+            nextStatus = {
+              installed: legacy,
+              kind: null,
+              platform: detectPlatformFallback(),
+              linux_command: null,
+            };
+          }
+        }
+
+        if (!nextStatus) {
+          hasCheckedLatexRef.current = true;
+          setTexChecked(true);
+          return null;
+        }
+
+        const prevInstalled = latexInstalledRef.current;
+        const wasAlreadyChecked = hasCheckedLatexRef.current;
+        hasCheckedLatexRef.current = true;
+        latexInstalledRef.current = nextStatus.installed;
+        setTexStatus(nextStatus);
+        setLatexInstalled(nextStatus.installed);
+        setTexChecked(true);
+
+        if (isStartup && !nextStatus.installed) {
+          const currentSetup = loadSetupState();
+          setSetupState(currentSetup);
+          setEnginePreference(currentSetup.enginePreference);
+          enginePreferenceRef.current = currentSetup.enginePreference;
+
+          if (
+            (currentSetup.status === "not_started" &&
+              currentSetup.enginePreference !== "builtin") ||
+            currentSetup.status === "in_progress"
+          ) {
+            setShowSetup(true);
+          }
+        }
+
+        if (autoCompileOnFlip && wasAlreadyChecked && !prevInstalled && nextStatus.installed) {
+          const nextEffective = computeEffectiveEngine(enginePreferenceRef.current, true);
+          effectiveEngineRef.current = nextEffective;
+          if (nextEffective === "latex" && currentDocRef.current) {
+            compileDocument("latex");
+          }
+        }
+
+        return nextStatus;
+      } catch (err) {
+        console.error("Failed to check LaTeX installation:", err);
+        hasCheckedLatexRef.current = true;
+        setTexChecked(true);
+        return null;
       }
-    } catch (err) {
-      console.error("Failed to check LaTeX installation:", err);
-    }
-  };
+    },
+    [compileDocument]
+  );
+
+  const handleEnginePreferenceChange = useCallback(
+    (nextPref: EnginePreference) => {
+      const current = loadSetupState();
+      const nextStatus =
+        nextPref === "builtin" && current.status === "not_started"
+          ? "builtin_only"
+          : current.status;
+      const nextState: SetupState = {
+        ...current,
+        status: nextStatus,
+        enginePreference: nextPref,
+      };
+      saveSetupState(nextState);
+      setSetupState(nextState);
+      setEnginePreference(nextPref);
+      enginePreferenceRef.current = nextPref;
+
+      const nextEffective = computeEffectiveEngine(nextPref, latexInstalledRef.current);
+      effectiveEngineRef.current = nextEffective;
+
+      if (
+        currentDocRef.current &&
+        (nextEffective === "builtin" || latexInstalledRef.current)
+      ) {
+        compileDocument(nextEffective);
+      }
+    },
+    [compileDocument]
+  );
+
+  const handleAutoCompileChange = useCallback((next: boolean) => {
+    setAutoCompile(next);
+    localStorage.setItem("vitae_auto_compile", String(next));
+  }, []);
+
+  const handleRedetectLatex = useCallback(async (): Promise<TexStatus | null> => {
+    return checkLatexInstallation(false);
+  }, [checkLatexInstallation]);
+
+  const handleSwitchToBuiltinFromSetup = useCallback(() => {
+    const nextState = loadSetupState();
+    setSetupState(nextState);
+    setEnginePreference(nextState.enginePreference);
+    enginePreferenceRef.current = nextState.enginePreference;
+  }, []);
+
+  const handleSetupClose = useCallback(
+    async (outcome?: "completed" | "deferred" | "builtin" | "in_progress") => {
+      setShowSetup(false);
+      const nextState = loadSetupState();
+      setSetupState(nextState);
+      setEnginePreference(nextState.enginePreference);
+      enginePreferenceRef.current = nextState.enginePreference;
+
+      const prevInstalled = latexInstalledRef.current;
+      const status = await checkLatexInstallation(false, false);
+      const installedNow = status?.installed ?? latexInstalledRef.current;
+      const nextEffective = computeEffectiveEngine(nextState.enginePreference, installedNow);
+      effectiveEngineRef.current = nextEffective;
+
+      if (
+        currentDocRef.current &&
+        ((outcome === "completed" || outcome === "builtin") || (!prevInstalled && installedNow)) &&
+        (nextEffective === "builtin" || installedNow)
+      ) {
+        compileDocument(nextEffective);
+      }
+    },
+    [checkLatexInstallation, compileDocument]
+  );
 
   const loadDocuments = async () => {
     try {
@@ -626,9 +865,7 @@ function App() {
   };
 
   const toggleAutoCompile = () => {
-    const next = !autoCompile;
-    setAutoCompile(next);
-    localStorage.setItem("vitae_auto_compile", String(next));
+    handleAutoCompileChange(!autoCompile);
   };
 
   const handleMouseDownResize = useCallback((e: React.MouseEvent) => {
@@ -686,12 +923,15 @@ function App() {
   shortcutsRef.current = {
     save: () => {
       flushSave();
-      if (currentDocument && latexInstalled) compileLatex();
+      if (currentDocument && canCompile) compileDocument();
     },
     exportPdf: () => {
       exportPDF();
     },
-    settings: () => setShowSettings(true),
+    settings: () => {
+      setSettingsInitialTab("engine");
+      setShowSettings(true);
+    },
   };
 
   useEffect(() => {
@@ -733,7 +973,7 @@ function App() {
   let statusText = autoCompile ? "Waiting for changes" : "Preview not updated yet";
   if (!currentDocument) {
     statusText = "No resume open";
-  } else if (!latexInstalled) {
+  } else if (effectiveEngine === "latex" && !latexInstalled) {
     statusTone = "fail";
     statusText = "LaTeX isn't installed";
   } else if (isCompiling) {
@@ -756,8 +996,8 @@ function App() {
   let emptyPreviewMessage = "Your resume will appear here.";
   if (!currentDocument) {
     emptyPreviewMessage = "Create a resume to see it here.";
-  } else if (!latexInstalled) {
-    emptyPreviewMessage = "Install LaTeX to see your resume as a PDF.";
+  } else if (effectiveEngine === "latex" && !latexInstalled) {
+    emptyPreviewMessage = "Install LaTeX to see your resume as a PDF, or switch to Built-in PDF.";
   } else if (isCompiling) {
     emptyPreviewMessage = "Building your PDF…";
   } else if (buildResult && buildResult.kind !== "ok") {
@@ -801,6 +1041,17 @@ function App() {
           onClose={() => setShowSettings(false)}
           currentChannel={updateChannel}
           onChannelChange={(newChannel) => setUpdateChannel(newChannel)}
+          initialTab={settingsInitialTab}
+          enginePreference={enginePreference}
+          onEnginePreferenceChange={handleEnginePreferenceChange}
+          autoCompile={autoCompile}
+          onAutoCompileChange={handleAutoCompileChange}
+          texStatus={texStatus}
+          onRedetectLatex={handleRedetectLatex}
+          onOpenSetup={() => {
+            setShowSettings(false);
+            setShowSetup(true);
+          }}
         />
       )}
       {showTemplateModal && (
@@ -828,17 +1079,16 @@ function App() {
           documentId={currentDocument.id}
           latexSource={currentDocument.content}
           personal={resumeData.personal}
+          effectiveEngine={effectiveEngine}
           onClose={() => setShowAts(false)}
         />
       )}
       {showMyDetails && <DetailsManager documents={documents} onClose={() => setShowMyDetails(false)} />}
       {showSetup && (
         <SetupGuide
-          onClose={() => {
-            setShowSetup(false);
-            localStorage.setItem("vitae_setup_complete", "true");
-            checkLatexInstallation();
-          }}
+          initialState={setupState}
+          onSwitchToBuiltin={handleSwitchToBuiltinFromSetup}
+          onClose={handleSetupClose}
         />
       )}
 
@@ -938,7 +1188,10 @@ function App() {
           <button
             type="button"
             className="icon-button"
-            onClick={() => setShowSettings(true)}
+            onClick={() => {
+              setSettingsInitialTab("engine");
+              setShowSettings(true);
+            }}
             aria-label="Settings"
             title="Settings (Ctrl+,)"
             data-testid="btn-settings"
@@ -1019,8 +1272,8 @@ function App() {
               <div className="welcome">
                 <h2>Start your resume</h2>
                 <p>
-                  Fill in a simple form and Vitae typesets it into a clean PDF with LaTeX. Your
-                  resumes stay on this computer.
+                  Fill in a simple form and Vitae typesets it into a clean PDF. Your resumes stay on
+                  this computer.
                 </p>
                 <button
                   type="button"
@@ -1056,6 +1309,33 @@ function App() {
         )}
 
         <section className="preview-pane" aria-label="Preview" hidden={previewHidden}>
+          {currentDocument && effectiveEngine === "builtin" && isSourceDetached && (
+            <div className="builtin-detached-notice" role="status" data-testid="builtin-detached-notice">
+              <p>
+                Built-in PDF renders your structured form fields, so manual LaTeX source edits
+                aren't shown in this preview.
+              </p>
+              <div className="builtin-detached-notice-actions">
+                {latexInstalled ? (
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() => handleEnginePreferenceChange("latex")}
+                  >
+                    Switch to LaTeX
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() => setShowSetup(true)}
+                  >
+                    Set up LaTeX
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <div className="mat" tabIndex={0} role="region" aria-label="PDF preview">
             <PDFViewer
               documentId={preview && hasPreviewForCurrent ? preview.docId : null}
@@ -1074,34 +1354,71 @@ function App() {
                 setEditorMode("code");
                 if (viewMode === "preview") setViewMode("split");
               }}
+              onRetryClean={() => {
+                setShowDetails(false);
+                compileDocument();
+              }}
+              onOpenSetup={() => {
+                setShowDetails(false);
+                setShowSetup(true);
+              }}
+              onSwitchBuiltin={
+                effectiveEngine === "latex"
+                  ? () => {
+                      setShowDetails(false);
+                      handleEnginePreferenceChange("builtin");
+                    }
+                  : undefined
+              }
             />
           )}
 
           <div className="preview-bar">
             <div className={`build-status tone-${statusTone}`} role="status">
               <span className="build-status-dot" aria-hidden="true" />
+              {currentDocument && (
+                <span
+                  className={`engine-pill engine-pill-${effectiveEngine}`}
+                  data-testid="engine-status-pill"
+                >
+                  {effectiveEngine === "builtin" ? "Built-in PDF" : "LaTeX"}
+                </span>
+              )}
               <span className="build-status-text">{statusText}</span>
-              {!latexInstalled ? (
-                <button type="button" className="link-button" onClick={() => setShowSetup(true)}>
-                  Set up LaTeX
+              {buildResult && buildIssues > 0 && !isCompiling && canCompile && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => setShowDetails((open) => !open)}
+                  aria-expanded={showDetails}
+                >
+                  {buildResult.kind === "ok"
+                    ? "See warnings"
+                    : buildResult.kind === "failed" && buildResult.errors.length > 0
+                      ? "See errors"
+                      : "See why"}
                 </button>
-              ) : (
-                buildResult &&
-                buildIssues > 0 &&
-                !isCompiling && (
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => setShowDetails((open) => !open)}
-                    aria-expanded={showDetails}
-                  >
-                    {buildResult.kind === "ok"
-                      ? "See warnings"
-                      : buildResult.kind === "failed" && buildResult.errors.length > 0
-                        ? "See errors"
-                        : "See why"}
-                  </button>
-                )
+              )}
+              {!latexInstalled && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => setShowSetup(true)}
+                  data-testid="btn-status-setup"
+                >
+                  {setupState.status === "in_progress"
+                    ? "Setup incomplete · Resume"
+                    : "Set up LaTeX"}
+                </button>
+              )}
+              {!latexInstalled && effectiveEngine === "latex" && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => handleEnginePreferenceChange("builtin")}
+                >
+                  Use Built-in PDF
+                </button>
               )}
             </div>
 
@@ -1113,17 +1430,17 @@ function App() {
                   aria-label="Auto-update preview"
                   checked={autoCompile}
                   onChange={toggleAutoCompile}
-                  disabled={!latexInstalled}
+                  disabled={!canCompile}
                 />
                 <span className="switch-track" aria-hidden="true" />
                 <span>Auto-update</span>
               </label>
-              {(!autoCompile || (statusTone === "fail" && latexInstalled)) && (
+              {(!autoCompile || (statusTone === "fail" && canCompile)) && (
                 <button
                   type="button"
                   className="btn"
-                  onClick={compileLatex}
-                  disabled={!currentDocument || isCompiling || !latexInstalled}
+                  onClick={() => compileDocument()}
+                  disabled={!currentDocument || isCompiling || !canCompile}
                   title="Build the PDF again (Ctrl+S)"
                   data-testid="btn-update-preview"
                 >

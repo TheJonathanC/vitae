@@ -3,6 +3,9 @@ import { Template } from "../types";
 import modernTemplate from "../../src-tauri/templates/modern.tex?raw";
 import classicTemplate from "../../src-tauri/templates/classic.tex?raw";
 import minimalTemplate from "../../src-tauri/templates/minimal.tex?raw";
+import modernPdfSpec from "../../src-tauri/templates/modern.pdfspec.json?raw";
+import classicPdfSpec from "../../src-tauri/templates/classic.pdfspec.json?raw";
+import minimalPdfSpec from "../../src-tauri/templates/minimal.pdfspec.json?raw";
 
 export const BUILTIN_TEMPLATES: Template[] = [
   {
@@ -13,6 +16,7 @@ export const BUILTIN_TEMPLATES: Template[] = [
     is_builtin: true,
     created_at: new Date().toISOString(),
     content: modernTemplate,
+    pdf_spec: modernPdfSpec,
   },
   {
     id: "template-classic",
@@ -22,6 +26,7 @@ export const BUILTIN_TEMPLATES: Template[] = [
     is_builtin: true,
     created_at: new Date().toISOString(),
     content: classicTemplate,
+    pdf_spec: classicPdfSpec,
   },
   {
     id: "template-minimal",
@@ -31,5 +36,6 @@ export const BUILTIN_TEMPLATES: Template[] = [
     is_builtin: true,
     created_at: new Date().toISOString(),
     content: minimalTemplate,
+    pdf_spec: minimalPdfSpec,
   },
 ];

@@ -41,4 +41,26 @@ describe("AtsCheck", () => {
     render(<AtsCheck documentId="d1" latexSource={SOURCE} personal={{ name: "" }} onClose={vi.fn()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn't be checked");
   });
+
+  it("skips LaTeX source warnings when effectiveEngine is builtin", async () => {
+    (invoke as any).mockResolvedValue("BASE64");
+    (extractPdfText as any).mockResolvedValue({ text: GOOD, pages: 1 });
+    const tableSource = "\\begin{document}\\begin{tabular}{ll}A & B\\end{tabular}\\end{document}";
+
+    render(
+      <AtsCheck
+        documentId="d1"
+        latexSource={tableSource}
+        personal={{ name: "Jane Doe" }}
+        effectiveEngine="builtin"
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByText(/checks passed/)).toHaveTextContent("Ready");
+    const list = screen.getByRole("list", { name: "Checks" });
+    expect(within(list).getByText("Built-in Unicode PDF")).toBeInTheDocument();
+    expect(within(list).queryByText("Tables found")).not.toBeInTheDocument();
+    expect(within(list).queryByText("Text may not copy cleanly")).not.toBeInTheDocument();
+  });
 });

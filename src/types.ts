@@ -8,19 +8,34 @@ export interface Document {
   updated_at: string;
 }
 
+export type EnginePreference = "auto" | "latex" | "builtin";
+export type EffectiveEngine = "latex" | "builtin";
+
 export interface Template {
   id: string;
   name: string;
   description: string;
   content: string;
+  pdf_spec?: string | null;
   is_builtin: boolean;
   created_at: string;
 }
+
+export type LatexErrorAction =
+  | "open_source"
+  | "open_setup"
+  | "retry_clean"
+  | "switch_builtin";
 
 export interface LatexError {
   line: number | null;
   message: string;
   severity: "error" | "warning" | string;
+  code?: string;
+  title?: string;
+  suggestions?: string[];
+  raw_excerpt?: string;
+  action?: LatexErrorAction;
 }
 
 export interface CompilationResult {
@@ -169,6 +184,20 @@ export interface TexStatus {
   kind: "miktex" | "texlive" | null;
   platform: "windows" | "macos" | "linux";
   linux_command: TexInstallCommand | null;
+  binary_path?: string | null;
+  version_text?: string | null;
+  xelatex_available?: boolean;
+  probe_error?: string | null;
+}
+
+export interface SetupDiagnostics {
+  phase: string;
+  exit_code: number | null;
+  command: string;
+  raw_output: string;
+  probable_cause: string;
+  solutions: string[];
+  can_retry_auto: boolean;
 }
 
 export interface TexInstallProgress {
@@ -252,4 +281,203 @@ export interface AiModels {
 export interface RewriteItem {
   id: string;
   text: string;
+}
+
+export type PdfPageSize = "a4" | "letter";
+
+export type PdfFontFamily = "serif" | "sans";
+
+export type PdfSizeToken =
+  | "huge"
+  | "hugeSmall"
+  | "large2"
+  | "large1"
+  | "large"
+  | "normal"
+  | "small"
+  | "footnote";
+
+export interface PdfMargins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface PdfTypographyScale {
+  huge: number;
+  hugeSmall: number;
+  large2: number;
+  large1: number;
+  large: number;
+  normal: number;
+  small: number;
+  footnote: number;
+}
+
+export interface PdfTypographySpec {
+  fontFamily: PdfFontFamily;
+  baseSizePt: number;
+  lineHeight: number;
+  paragraphGapPt: number;
+  scale: PdfTypographyScale;
+}
+
+export interface PdfColorSpec {
+  text: string;
+  link: string;
+  rule: string;
+}
+
+export interface PdfSectionRuleSpec {
+  enabled: boolean;
+  thicknessPt: number;
+  spaceBeforePt: number;
+  spaceAfterPt: number;
+}
+
+export interface PdfSectionStyleSpec {
+  headingSize: PdfSizeToken;
+  bold: boolean;
+  smallCaps: boolean;
+  uppercase: boolean;
+  align: "left" | "center";
+  spaceBeforePt: number;
+  spaceAfterPt: number;
+  rule: PdfSectionRuleSpec;
+}
+
+export interface PdfListStyleSpec {
+  bulletChar: string;
+  indentPt: number;
+  bulletGapPt: number;
+  itemGapPt: number;
+  topSepPt: number;
+  fontSize?: PdfSizeToken;
+}
+
+export type PdfInlineNode =
+  | {
+      type: "text";
+      value: string;
+      bold?: boolean;
+      italic?: boolean;
+      smallCaps?: boolean;
+      underline?: boolean;
+      uppercase?: boolean;
+      fontSize?: PdfSizeToken;
+      color?: string;
+    }
+  | {
+      type: "var";
+      key: string;
+      mode?: "text" | "url" | "absurl";
+      bold?: boolean;
+      italic?: boolean;
+      smallCaps?: boolean;
+      underline?: boolean;
+      uppercase?: boolean;
+      fontSize?: PdfSizeToken;
+      color?: string;
+    }
+  | {
+      type: "link";
+      url: PdfInlineNode[];
+      label: PdfInlineNode[];
+      bold?: boolean;
+      italic?: boolean;
+      underline?: boolean;
+      fontSize?: PdfSizeToken;
+    }
+  | {
+      type: "inline_cond";
+      key: string;
+      inverted?: boolean;
+      children: PdfInlineNode[];
+    }
+  | {
+      type: "line_break";
+    };
+
+export type PdfBlockNode =
+  | {
+      type: "header";
+      align: "center" | "left";
+      spaceAfterPt?: number;
+      lines: PdfBlockNode[];
+    }
+  | {
+      type: "section";
+      key: string;
+      conditionalKey?: string;
+      repeatItems?: boolean;
+      itemSpacingPt?: number;
+      body: PdfBlockNode[];
+    }
+  | {
+      type: "conditional";
+      key: string;
+      inverted?: boolean;
+      children: PdfBlockNode[];
+    }
+  | {
+      type: "heading";
+      content: PdfInlineNode[];
+    }
+  | {
+      type: "paragraph";
+      align?: "left" | "center" | "right";
+      fontSize?: PdfSizeToken;
+      spaceBeforePt?: number;
+      spaceAfterPt?: number;
+      runs: PdfInlineNode[];
+    }
+  | {
+      type: "split_row";
+      fontSize?: PdfSizeToken;
+      spaceBeforePt?: number;
+      spaceAfterPt?: number;
+      left: PdfInlineNode[];
+      right?: PdfInlineNode[];
+    }
+  | {
+      type: "bullets";
+      sourceKey?: string;
+      fontSize?: PdfSizeToken;
+      staticItems?: PdfInlineNode[][];
+    }
+  | {
+      type: "spacer";
+      heightPt: number;
+    }
+  | {
+      type: "rule";
+      thicknessPt?: number;
+      spaceBeforePt?: number;
+      spaceAfterPt?: number;
+    };
+
+export interface PdfTemplateSpec {
+  version: 1;
+  page: {
+    size: PdfPageSize;
+    margins: PdfMargins;
+  };
+  typography: PdfTypographySpec;
+  colors: PdfColorSpec;
+  sectionStyle: PdfSectionStyleSpec;
+  listStyle: PdfListStyleSpec;
+  blocks: PdfBlockNode[];
+}
+
+export interface ConversionWarning {
+  code: string;
+  message: string;
+  line?: number;
+}
+
+export interface PdfSpecConversionResult {
+  spec: PdfTemplateSpec;
+  warnings: ConversionWarning[];
+  coverage: number;
 }

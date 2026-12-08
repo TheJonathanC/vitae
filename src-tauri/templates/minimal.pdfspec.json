@@ -1,0 +1,349 @@
+{
+  "version": 1,
+  "page": {
+    "size": "letter",
+    "margins": {
+      "top": 43.2,
+      "right": 43.2,
+      "bottom": 43.2,
+      "left": 43.2
+    }
+  },
+  "typography": {
+    "fontFamily": "serif",
+    "baseSizePt": 10.0,
+    "lineHeight": 1.2,
+    "paragraphGapPt": 4.0,
+    "scale": {
+      "huge": 24.88,
+      "hugeSmall": 20.74,
+      "large2": 17.28,
+      "large1": 14.4,
+      "large": 12.0,
+      "normal": 10.0,
+      "small": 9.0,
+      "footnote": 8.0
+    }
+  },
+  "colors": {
+    "text": "#000000",
+    "link": "#0000FF",
+    "rule": "#000000"
+  },
+  "sectionStyle": {
+    "headingSize": "large",
+    "bold": true,
+    "smallCaps": false,
+    "uppercase": true,
+    "align": "left",
+    "spaceBeforePt": 6.0,
+    "spaceAfterPt": 4.0,
+    "rule": {
+      "enabled": true,
+      "thicknessPt": 0.4,
+      "spaceBeforePt": 2.0,
+      "spaceAfterPt": 4.0
+    }
+  },
+  "listStyle": {
+    "bulletChar": "•",
+    "indentPt": 12.0,
+    "bulletGapPt": 5.0,
+    "itemGapPt": 1.0,
+    "topSepPt": 1.0
+  },
+  "blocks": [
+    {
+      "type": "header",
+      "align": "left",
+      "spaceAfterPt": 4.0,
+      "lines": [
+        {
+          "type": "paragraph",
+          "align": "left",
+          "fontSize": "large2",
+          "runs": [
+            { "type": "var", "key": "name", "bold": true }
+          ]
+        },
+        {
+          "type": "conditional",
+          "key": "title",
+          "children": [
+            {
+              "type": "paragraph",
+              "align": "left",
+              "runs": [
+                { "type": "var", "key": "title", "bold": true }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "align": "left",
+          "fontSize": "small",
+          "runs": [
+            {
+              "type": "inline_cond",
+              "key": "email",
+              "children": [
+                { "type": "var", "key": "email" },
+                { "type": "text", "value": " | " }
+              ]
+            },
+            { "type": "var", "key": "phone" },
+            {
+              "type": "inline_cond",
+              "key": "location",
+              "children": [
+                { "type": "text", "value": " | " },
+                { "type": "var", "key": "location" }
+              ]
+            },
+            {
+              "type": "inline_cond",
+              "key": "github",
+              "children": [
+                { "type": "text", "value": " | " },
+                {
+                  "type": "link",
+                  "url": [{ "type": "var", "key": "github", "mode": "absurl" }],
+                  "label": [{ "type": "var", "key": "github" }]
+                }
+              ]
+            },
+            {
+              "type": "inline_cond",
+              "key": "linkedin",
+              "children": [
+                { "type": "text", "value": " | " },
+                {
+                  "type": "link",
+                  "url": [{ "type": "var", "key": "linkedin", "mode": "absurl" }],
+                  "label": [{ "type": "var", "key": "linkedin" }]
+                }
+              ]
+            },
+            {
+              "type": "inline_cond",
+              "key": "website",
+              "children": [
+                { "type": "text", "value": " | " },
+                {
+                  "type": "link",
+                  "url": [{ "type": "var", "key": "website", "mode": "absurl" }],
+                  "label": [{ "type": "var", "key": "website" }]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "key": "summary",
+      "conditionalKey": "summary",
+      "body": [
+        {
+          "type": "heading",
+          "content": [{ "type": "text", "value": "About" }]
+        },
+        {
+          "type": "paragraph",
+          "runs": [{ "type": "var", "key": "summary" }]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "key": "experience",
+      "repeatItems": true,
+      "itemSpacingPt": 2.0,
+      "body": [
+        {
+          "type": "heading",
+          "content": [{ "type": "text", "value": "Experience" }]
+        },
+        {
+          "type": "split_row",
+          "left": [{ "type": "var", "key": "role", "bold": true }],
+          "right": [
+            { "type": "var", "key": "startDate" },
+            {
+              "type": "inline_cond",
+              "key": "endDate",
+              "children": [
+                { "type": "text", "value": " – " },
+                { "type": "var", "key": "endDate" }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "split_row",
+          "left": [{ "type": "var", "key": "company", "italic": true }],
+          "right": [
+            {
+              "type": "inline_cond",
+              "key": "location",
+              "children": [{ "type": "var", "key": "location" }]
+            }
+          ]
+        },
+        {
+          "type": "conditional",
+          "key": "highlights",
+          "children": [
+            { "type": "bullets", "sourceKey": "bullets" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "key": "education",
+      "repeatItems": true,
+      "itemSpacingPt": 2.0,
+      "body": [
+        {
+          "type": "heading",
+          "content": [{ "type": "text", "value": "Education" }]
+        },
+        {
+          "type": "split_row",
+          "left": [{ "type": "var", "key": "degree", "bold": true }],
+          "right": [
+            { "type": "var", "key": "startDate" },
+            {
+              "type": "inline_cond",
+              "key": "endDate",
+              "children": [
+                { "type": "text", "value": " – " },
+                { "type": "var", "key": "endDate" }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "split_row",
+          "left": [{ "type": "var", "key": "institution", "italic": true }],
+          "right": [
+            {
+              "type": "inline_cond",
+              "key": "location",
+              "children": [{ "type": "var", "key": "location" }]
+            }
+          ]
+        },
+        {
+          "type": "conditional",
+          "key": "details",
+          "children": [
+            {
+              "type": "paragraph",
+              "fontSize": "small",
+              "runs": [{ "type": "var", "key": "details" }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "key": "projects",
+      "repeatItems": true,
+      "itemSpacingPt": 2.0,
+      "body": [
+        {
+          "type": "heading",
+          "content": [{ "type": "text", "value": "Projects" }]
+        },
+        {
+          "type": "split_row",
+          "left": [
+            { "type": "var", "key": "name", "bold": true },
+            {
+              "type": "inline_cond",
+              "key": "technologies",
+              "children": [
+                { "type": "text", "value": " — " },
+                { "type": "var", "key": "technologies", "italic": true }
+              ]
+            }
+          ],
+          "right": [
+            {
+              "type": "inline_cond",
+              "key": "link",
+              "children": [
+                {
+                  "type": "link",
+                  "url": [{ "type": "var", "key": "link", "mode": "absurl" }],
+                  "label": [{ "type": "var", "key": "link" }]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "conditional",
+          "key": "highlights",
+          "children": [
+            { "type": "bullets", "sourceKey": "bullets" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "key": "skills",
+      "repeatItems": true,
+      "itemSpacingPt": 1.0,
+      "body": [
+        {
+          "type": "heading",
+          "content": [{ "type": "text", "value": "Skills" }]
+        },
+        {
+          "type": "paragraph",
+          "runs": [
+            { "type": "var", "key": "category", "bold": true },
+            { "type": "text", "value": ": " },
+            { "type": "var", "key": "skills" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "key": "customSections",
+      "repeatItems": true,
+      "itemSpacingPt": 2.0,
+      "body": [
+        {
+          "type": "heading",
+          "content": [{ "type": "var", "key": "title" }]
+        },
+        {
+          "type": "conditional",
+          "key": "content",
+          "children": [
+            {
+              "type": "paragraph",
+              "runs": [{ "type": "var", "key": "content" }]
+            }
+          ]
+        },
+        {
+          "type": "conditional",
+          "key": "highlights",
+          "children": [
+            { "type": "bullets", "sourceKey": "bullets" }
+          ]
+        }
+      ]
+    }
+  ]
+}

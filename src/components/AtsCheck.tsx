@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/tauri";
 import { useDialog } from "../hooks/useDialog";
 import { AtsFinding, checkLatexSource, checkPdfText, summarizeAts } from "../utils/ats";
-import { ResumePersonalInfo } from "../types";
+import { EffectiveEngine, ResumePersonalInfo } from "../types";
 import { IconX } from "./Icons";
 
 interface AtsCheckProps {
   documentId: string;
   latexSource: string;
   personal: ResumePersonalInfo;
+  effectiveEngine?: EffectiveEngine;
   onClose: () => void;
 }
 
@@ -18,7 +19,13 @@ const MARK: Record<AtsFinding["status"], { symbol: string; label: string }> = {
   fail: { symbol: "✕", label: "Problem" },
 };
 
-function AtsCheck({ documentId, latexSource, personal, onClose }: AtsCheckProps) {
+function AtsCheck({
+  documentId,
+  latexSource,
+  personal,
+  effectiveEngine = "latex",
+  onClose,
+}: AtsCheckProps) {
   const [findings, setFindings] = useState<AtsFinding[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useDialog<HTMLDivElement>(onClose);
@@ -31,7 +38,19 @@ function AtsCheck({ documentId, latexSource, personal, onClose }: AtsCheckProps)
         const { extractPdfText } = await import("../utils/pdfRenderer");
         const { text, pages } = await extractPdfText(base64);
         if (cancelled) return;
-        setFindings([...checkPdfText(text, pages, { name: personal.name }), ...checkLatexSource(latexSource)]);
+        const sourceFindings: AtsFinding[] =
+          effectiveEngine === "builtin"
+            ? [
+                {
+                  id: "builtin-unicode",
+                  status: "pass",
+                  title: "Built-in Unicode PDF",
+                  detail:
+                    "Generated directly by Vitae's built-in Unicode PDF engine without LaTeX table or ligature issues.",
+                },
+              ]
+            : checkLatexSource(latexSource);
+        setFindings([...checkPdfText(text, pages, { name: personal.name }), ...sourceFindings]);
       } catch (err) {
         if (!cancelled) setError(`The PDF couldn't be checked: ${err}. Update the preview and try again.`);
       }
@@ -39,7 +58,7 @@ function AtsCheck({ documentId, latexSource, personal, onClose }: AtsCheckProps)
     return () => {
       cancelled = true;
     };
-  }, [documentId, latexSource, personal.name]);
+  }, [documentId, latexSource, personal.name, effectiveEngine]);
 
   const summary = findings ? summarizeAts(findings) : null;
   const order: Record<AtsFinding["status"], number> = { fail: 0, warn: 1, pass: 2 };

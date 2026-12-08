@@ -3,22 +3,33 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import TemplateManager from "../TemplateManager";
 import { BUILTIN_TEMPLATES } from "../../utils/templatePresets";
 import { invoke } from "@tauri-apps/api/tauri";
+import { Template } from "../../types";
 
 vi.mock("@tauri-apps/api/tauri", () => ({
   invoke: vi.fn(),
 }));
 
 describe("TemplateManager component", () => {
-  const templates = [...BUILTIN_TEMPLATES];
+  const templates: Template[] = [...BUILTIN_TEMPLATES];
 
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("renders all templates in gallery with correct badges", () => {
+  it("renders all templates in gallery with PDF readiness badges", () => {
+    const customWithoutSpec: Template = {
+      id: "template-custom-no-spec",
+      name: "Legacy Custom",
+      description: "Imported before Built-in PDF support",
+      content: "\\documentclass{article}\\begin{document}{{name}}\\end{document}",
+      pdf_spec: null,
+      is_builtin: false,
+      created_at: new Date().toISOString(),
+    };
+
     render(
       <TemplateManager
-        templates={templates}
+        templates={[...templates, customWithoutSpec]}
         currentTemplateId="template-modern"
         onSelectTemplate={vi.fn()}
         onTemplatesUpdated={vi.fn()}
@@ -31,6 +42,13 @@ describe("TemplateManager component", () => {
     expect(screen.getByText("Minimalist Single-Column")).toBeInTheDocument();
     expect(screen.getByText("In use")).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Templates" })).toBeInTheDocument();
+
+    expect(screen.getByTestId("template-pdf-badge-template-modern")).toHaveTextContent(
+      "LaTeX + PDF ready"
+    );
+    expect(screen.getByTestId("template-pdf-badge-template-custom-no-spec")).toHaveTextContent(
+      "Needs PDF conversion"
+    );
   });
 
   it("calls onSelectTemplate when another template is chosen", () => {
@@ -57,18 +75,24 @@ describe("TemplateManager component", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("switches to Import tab and allows saving a new custom template", async () => {
+  it("auto-generates pdfSpec when importing a .tex file", async () => {
     const onTemplatesUpdated = vi.fn();
     const onSelectTemplate = vi.fn();
     const onClose = vi.fn();
 
-    (invoke as any).mockResolvedValueOnce({
-      id: "tpl-custom-1",
-      name: "My Custom Resume",
-      description: "Custom uploaded",
-      content: "\\documentclass{article}\\begin{document}{{name}}\\end{document}",
-      is_builtin: false,
-      created_at: new Date().toISOString(),
+    (invoke as any).mockImplementation((cmd: string, args: any) => {
+      if (cmd === "create_template") {
+        return Promise.resolve({
+          id: "tpl-custom-1",
+          name: args.name,
+          description: args.description,
+          content: args.content,
+          pdf_spec: args.pdfSpec,
+          is_builtin: false,
+          created_at: new Date().toISOString(),
+        });
+      }
+      return Promise.resolve();
     });
 
     render(
@@ -81,10 +105,8 @@ describe("TemplateManager component", () => {
       />
     );
 
-    // Fill in template details manually
-    // Trigger file change mock
     const file = new File(
-      ["\\documentclass{article}\\begin{document}{\\Huge John Doe}\\end{document}"],
+      ["\\documentclass[11pt,a4paper]{article}\\begin{document}{\\Huge John Doe}\\end{document}"],
       "my_resume.tex",
       { type: "text/plain" }
     );
@@ -101,15 +123,93 @@ describe("TemplateManager component", () => {
     fireEvent.click(screen.getByText("Save and use template"));
 
     await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith("create_template", expect.any(Object));
+      expect(invoke).toHaveBeenCalledWith(
+        "create_template",
+        expect.objectContaining({
+          name: "my_resume",
+          pdfSpec: expect.any(String),
+        })
+      );
       expect(onTemplatesUpdated).toHaveBeenCalled();
     });
+
+    const createCall = (invoke as any).mock.calls.find(([cmd]: [string]) => cmd === "create_template");
+    const parsedSpec = JSON.parse(createCall[1].pdfSpec);
+    expect(parsedSpec.version).toBe(1);
+    expect(parsedSpec.page.size).toBe("a4");
+  });
+
+  it("opens TemplateConverterModal from a template card and refreshes templates on save", async () => {
+    const onTemplatesUpdated = vi.fn();
+    const onClose = vi.fn();
+    const customTemplate: Template = {
+      id: "tpl-legacy",
+      name: "Legacy CV",
+      description: "Needs spec",
+      content: "\\documentclass{article}\\begin{document}{{name}}\\section{Experience}{{company}}\\end{document}",
+      pdf_spec: null,
+      is_builtin: false,
+      created_at: new Date().toISOString(),
+    };
+
+    (invoke as any).mockImplementation((cmd: string) => {
+      if (cmd === "get_tex_status") {
+        return Promise.resolve({ installed: false, kind: null, platform: "windows", linux_command: null });
+      }
+      if (cmd === "update_template_pdf_spec") {
+        return Promise.resolve();
+      }
+      return Promise.resolve();
+    });
+
+    render(
+      <TemplateManager
+        templates={[...templates, customTemplate]}
+        currentTemplateId="template-modern"
+        onSelectTemplate={vi.fn()}
+        onTemplatesUpdated={onTemplatesUpdated}
+        onClose={onClose}
+      />
+    );
+
+    const legacyCard = screen.getByTestId("template-card-tpl-legacy");
+    const convertBtn = Array.from(legacyCard.querySelectorAll("button")).find(
+      (b) => b.textContent === "Convert / Compare PDF layout"
+    )!;
+    fireEvent.click(convertBtn);
+
+    expect(await screen.findByTestId("template-converter-modal")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /Convert \/ Compare PDF layout — Legacy CV/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save PDF Spec" }));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        "update_template_pdf_spec",
+        expect.objectContaining({
+          id: "tpl-legacy",
+          pdfSpec: expect.any(String),
+        })
+      );
+      expect(onTemplatesUpdated).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.queryByTestId("template-converter-modal")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("shows the sections found in an imported file and lets you correct them", async () => {
     const onSelectTemplate = vi.fn();
     (invoke as any).mockImplementation((_cmd: string, args: any) =>
-      Promise.resolve({ id: "tpl-2", name: args.name, description: "", content: args.content, is_builtin: false, created_at: "" })
+      Promise.resolve({
+        id: "tpl-2",
+        name: args.name,
+        description: "",
+        content: args.content,
+        pdf_spec: args.pdfSpec ?? null,
+        is_builtin: false,
+        created_at: "",
+      })
     );
     render(
       <TemplateManager

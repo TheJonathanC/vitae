@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/tauri";
 import { Template } from "../types";
 import { useDialog } from "../hooks/useDialog";
 import { extractFieldsFromTemplate } from "../utils/templateEngine";
+import { latexToPdfSpec } from "../utils/latexToPdfSpec";
 import {
   ImportPlan,
   ImportResult,
@@ -16,7 +17,16 @@ import {
   fieldOptions,
   mappingOptions,
 } from "../utils/latexImport";
-import { IconUpload, IconTrash, IconX, IconCheck, IconChevronLeft, IconChevronRight, IconFile } from "./Icons";
+import {
+  IconUpload,
+  IconTrash,
+  IconX,
+  IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
+  IconFile,
+} from "./Icons";
+import TemplateConverterModal from "./TemplateConverterModal";
 
 interface TemplateManagerProps {
   templates: Template[];
@@ -162,6 +172,7 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
   onClose,
 }) => {
   const [view, setView] = useState<View>({ kind: "list" });
+  const [converterTemplate, setConverterTemplate] = useState<Template | null>(null);
 
   // Import form state
   const [importName, setImportName] = useState("");
@@ -238,10 +249,12 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
     setImportError(null);
 
     try {
+      const { spec } = latexToPdfSpec(importContent);
       const newTemplate = await invoke<Template>("create_template", {
         name: importName.trim(),
         description: importFileName ? `Imported from ${importFileName}` : "Imported template",
         content: importContent,
+        pdfSpec: JSON.stringify(spec),
       });
 
       onTemplatesUpdated();
@@ -269,265 +282,288 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
   const match = importResult?.match ?? null;
 
   return (
-    <div className="dialog-backdrop" data-testid="template-manager-modal" onClick={onClose}>
-      <div
-        ref={dialogRef}
-        className="dialog dialog-wide"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="template-manager-title"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="dialog-head">
-          {view.kind !== "list" && (
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => setView({ kind: "list" })}
-              aria-label="Back to templates"
-            >
-              <IconChevronLeft size={18} />
-            </button>
-          )}
-          <h2 id="template-manager-title">
-            {view.kind === "list"
-              ? "Templates"
-              : view.kind === "import"
-                ? "Import a template"
-                : view.template.name}
-          </h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
-            <IconX size={18} />
-          </button>
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".tex,text/plain"
-          hidden
-          onChange={handleFileChange}
-          data-testid="template-file-input"
-        />
-
-        {view.kind === "list" && (
-          <>
-            <div className="dialog-body">
-              <p className="dialog-lead">
-                The template sets the look of your PDF. Your content stays the same when you switch.
-              </p>
-              <ul className="template-list">
-                {templates.map((tpl) => {
-                  const isSelected = currentTemplateId === tpl.id;
-                  return (
-                    <li
-                      key={tpl.id}
-                      className={`template-option ${isSelected ? "selected" : ""}`}
-                      data-testid={`template-card-${tpl.id}`}
-                    >
-                      <div className="template-option-text">
-                        <h3>
-                          {tpl.name}
-                          {!tpl.is_builtin && <span className="tag">Imported</span>}
-                        </h3>
-                        <p>{tpl.description}</p>
-                        <p className="template-sections">{describeSections(tpl.content)}</p>
-                      </div>
-                      <div className="template-option-actions">
-                        {isSelected ? (
-                          <span className="in-use">
-                            <IconCheck size={15} />
-                            In use
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-select"
-                            onClick={() => {
-                              onSelectTemplate(tpl);
-                              onClose();
-                            }}
-                          >
-                            Use template
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="text-button"
-                          onClick={() => setView({ kind: "source", template: tpl })}
-                        >
-                          View LaTeX
-                        </button>
-                        {!tpl.is_builtin && (
-                          <button
-                            type="button"
-                            className="icon-button danger"
-                            onClick={() => handleDeleteTemplate(tpl.id, tpl.name)}
-                            aria-label={`Delete template ${tpl.name}`}
-                            title="Delete template"
-                          >
-                            <IconTrash size={15} />
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-            <div className="dialog-foot">
-              <p className="dialog-foot-note">Already have a resume written in LaTeX?</p>
-              <button type="button" className="btn" onClick={() => fileInputRef.current?.click()}>
-                <IconUpload size={15} />
-                Import .tex file
-              </button>
-            </div>
-          </>
-        )}
-
-        {view.kind === "import" && (
-          <>
-            <div className="dialog-body">
-              <div className="import-file">
-                <IconFile size={18} />
-                <span className="import-file-name">{importFileName}</span>
-                <button type="button" className="text-button" onClick={() => fileInputRef.current?.click()}>
-                  Choose another file
-                </button>
-              </div>
-
-              {!importContent && !importError && <p className="muted">Reading {importFileName}…</p>}
-
-              {importContent && importPlan && (
-                <div className="import-fields">
-                  {match !== null && (
-                    <div className={match < 0.9 ? "import-match warn" : "import-match"} data-testid="import-match">
-                      {match < 0.9 ? <span className="import-match-mark">!</span> : <IconCheck size={16} />}
-                      <p>
-                        {match >= 0.995
-                          ? "With what was found, the new template prints all of the file's text."
-                          : `With what was found, the new template prints ${Math.round(match * 100)}% of the file's text.`}
-                        {match < 0.9 && " Some entries are laid out differently from the first one; check the preview after saving."}
-                      </p>
-                    </div>
-                  )}
-
-                  <div className="field">
-                    <label htmlFor="import-template-name">Template name</label>
-                    <input
-                      id="import-template-name"
-                      type="text"
-                      value={importName}
-                      onChange={(e) => setImportName(e.target.value)}
-                    />
-                  </div>
-
-                  {importPlan.parameterized ? (
-                    <p className="dialog-lead">
-                      This file already uses <code>{"{{placeholders}}"}</code>, so it's imported as it is.
-                    </p>
-                  ) : (
-                    <>
-                      <section className="import-group" aria-labelledby="import-contact-title">
-                        <div className="import-group-head">
-                          <h3 id="import-contact-title">Contact details</h3>
-                          <p className="muted">
-                            {detected.length > 0
-                              ? "These fill your details where they're still empty."
-                              : "None were found, so the header keeps the file's text."}
-                          </p>
-                        </div>
-                        {detected.length > 0 && (
-                          <dl className="import-contact">
-                            {detected.map(([key, value]) => (
-                              <div key={key}>
-                                <dt>{DETECTED_LABELS[key] || key}</dt>
-                                <dd>{value}</dd>
-                              </div>
-                            ))}
-                          </dl>
-                        )}
-                      </section>
-
-                      <section className="import-group" aria-labelledby="import-sections-title">
-                        <div className="import-group-head">
-                          <h3 id="import-sections-title">Sections</h3>
-                          {importPlan.sections.length > 0 ? (
-                            <p className="muted">
-                              Check what each section becomes and which form field each piece of text fills. Entries
-                              found here are added to sections that are still empty.
-                            </p>
-                          ) : (
-                            <p className="muted">
-                              No sections were found (Vitae looks for <code>\section</code>-style headings), so the
-                              body keeps the file's text.
-                            </p>
-                          )}
-                        </div>
-                        {importPlan.sections.length > 0 && (
-                          <ul className="import-sections">
-                            {importPlan.sections.map((section) => (
-                              <ImportSectionCard
-                                key={section.id}
-                                plan={importPlan}
-                                section={section}
-                                onMapping={(mapping) => updatePlan(changeSectionMapping(importPlan, section.id, mapping))}
-                                onField={(slotId, field) => updatePlan(changeSlotField(importPlan, section.id, slotId, field))}
-                              />
-                            ))}
-                          </ul>
-                        )}
-                      </section>
-                    </>
-                  )}
-
-                  <details className="import-source" open={importPlan.parameterized}>
-                    <summary>LaTeX source</summary>
-                    <textarea
-                      aria-label="LaTeX source"
-                      className="code-textarea"
-                      rows={12}
-                      value={importContent}
-                      onChange={(e) => setImportContent(e.target.value)}
-                      spellCheck={false}
-                    />
-                    {!importPlan.parameterized && (
-                      <p className="field-hint">Changing a section or field above rebuilds this source.</p>
-                    )}
-                  </details>
-                </div>
-              )}
-
-              {importError && (
-                <p className="form-error" role="alert">
-                  {importError}
-                </p>
-              )}
-            </div>
-            <div className="dialog-foot">
-              <button type="button" className="btn" onClick={() => setView({ kind: "list" })}>
-                Cancel
-              </button>
+    <>
+      <div className="dialog-backdrop" data-testid="template-manager-modal" onClick={onClose}>
+        <div
+          ref={dialogRef}
+          className="dialog dialog-wide"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="template-manager-title"
+          tabIndex={-1}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="dialog-head">
+            {view.kind !== "list" && (
               <button
                 type="button"
-                className="btn btn-primary"
-                onClick={handleSaveImportedTemplate}
-                disabled={isSaving || !importContent}
+                className="icon-button"
+                onClick={() => setView({ kind: "list" })}
+                aria-label="Back to templates"
               >
-                {isSaving ? "Saving…" : "Save and use template"}
+                <IconChevronLeft size={18} />
               </button>
-            </div>
-          </>
-        )}
-
-        {view.kind === "source" && (
-          <div className="dialog-body">
-            <pre className="template-source">{view.template.content}</pre>
+            )}
+            <h2 id="template-manager-title">
+              {view.kind === "list"
+                ? "Templates"
+                : view.kind === "import"
+                  ? "Import a template"
+                  : view.template.name}
+            </h2>
+            <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
+              <IconX size={18} />
+            </button>
           </div>
-        )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".tex,text/plain"
+            hidden
+            onChange={handleFileChange}
+            data-testid="template-file-input"
+          />
+
+          {view.kind === "list" && (
+            <>
+              <div className="dialog-body">
+                <p className="dialog-lead">
+                  The template sets the look of your PDF. Your content stays the same when you switch.
+                </p>
+                <ul className="template-list">
+                  {templates.map((tpl) => {
+                    const isSelected = currentTemplateId === tpl.id;
+                    const hasPdfSpec = Boolean(tpl.pdf_spec && tpl.pdf_spec.trim().length > 0);
+                    return (
+                      <li
+                        key={tpl.id}
+                        className={`template-option ${isSelected ? "selected" : ""}`}
+                        data-testid={`template-card-${tpl.id}`}
+                      >
+                        <div className="template-option-text">
+                          <h3>
+                            {tpl.name}
+                            {!tpl.is_builtin && <span className="tag">Imported</span>}
+                            <span
+                              className={`tag ${hasPdfSpec ? "tag-ready" : "tag-warn"}`}
+                              data-testid={`template-pdf-badge-${tpl.id}`}
+                            >
+                              {hasPdfSpec ? "LaTeX + PDF ready" : "Needs PDF conversion"}
+                            </span>
+                          </h3>
+                          <p>{tpl.description}</p>
+                          <p className="template-sections">{describeSections(tpl.content)}</p>
+                        </div>
+                        <div className="template-option-actions">
+                          {isSelected ? (
+                            <span className="in-use">
+                              <IconCheck size={15} />
+                              In use
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-select"
+                              onClick={() => {
+                                onSelectTemplate(tpl);
+                                onClose();
+                              }}
+                            >
+                              Use template
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => setConverterTemplate(tpl)}
+                          >
+                            Convert / Compare PDF layout
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => setView({ kind: "source", template: tpl })}
+                          >
+                            View LaTeX
+                          </button>
+                          {!tpl.is_builtin && (
+                            <button
+                              type="button"
+                              className="icon-button danger"
+                              onClick={() => handleDeleteTemplate(tpl.id, tpl.name)}
+                              aria-label={`Delete template ${tpl.name}`}
+                              title="Delete template"
+                            >
+                              <IconTrash size={15} />
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+              <div className="dialog-foot">
+                <p className="dialog-foot-note">Already have a resume written in LaTeX?</p>
+                <button type="button" className="btn" onClick={() => fileInputRef.current?.click()}>
+                  <IconUpload size={15} />
+                  Import .tex file
+                </button>
+              </div>
+            </>
+          )}
+
+          {view.kind === "import" && (
+            <>
+              <div className="dialog-body">
+                <div className="import-file">
+                  <IconFile size={18} />
+                  <span className="import-file-name">{importFileName}</span>
+                  <button type="button" className="text-button" onClick={() => fileInputRef.current?.click()}>
+                    Choose another file
+                  </button>
+                </div>
+
+                {!importContent && !importError && <p className="muted">Reading {importFileName}…</p>}
+
+                {importContent && importPlan && (
+                  <div className="import-fields">
+                    {match !== null && (
+                      <div className={match < 0.9 ? "import-match warn" : "import-match"} data-testid="import-match">
+                        {match < 0.9 ? <span className="import-match-mark">!</span> : <IconCheck size={16} />}
+                        <p>
+                          {match >= 0.995
+                            ? "With what was found, the new template prints all of the file's text."
+                            : `With what was found, the new template prints ${Math.round(match * 100)}% of the file's text.`}
+                          {match < 0.9 && " Some entries are laid out differently from the first one; check the preview after saving."}
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="field">
+                      <label htmlFor="import-template-name">Template name</label>
+                      <input
+                        id="import-template-name"
+                        type="text"
+                        value={importName}
+                        onChange={(e) => setImportName(e.target.value)}
+                      />
+                    </div>
+
+                    {importPlan.parameterized ? (
+                      <p className="dialog-lead">
+                        This file already uses <code>{"{{placeholders}}"}</code>, so it&apos;s imported as it is.
+                      </p>
+                    ) : (
+                      <>
+                        <section className="import-group" aria-labelledby="import-contact-title">
+                          <div className="import-group-head">
+                            <h3 id="import-contact-title">Contact details</h3>
+                            <p className="muted">
+                              {detected.length > 0
+                                ? "These fill your details where they're still empty."
+                                : "None were found, so the header keeps the file's text."}
+                            </p>
+                          </div>
+                          {detected.length > 0 && (
+                            <dl className="import-contact">
+                              {detected.map(([key, value]) => (
+                                <div key={key}>
+                                  <dt>{DETECTED_LABELS[key] || key}</dt>
+                                  <dd>{value}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          )}
+                        </section>
+
+                        <section className="import-group" aria-labelledby="import-sections-title">
+                          <div className="import-group-head">
+                            <h3 id="import-sections-title">Sections</h3>
+                            {importPlan.sections.length > 0 ? (
+                              <p className="muted">
+                                Check what each section becomes and which form field each piece of text fills. Entries
+                                found here are added to sections that are still empty.
+                              </p>
+                            ) : (
+                              <p className="muted">
+                                No sections were found (Vitae looks for <code>\section</code>-style headings), so the
+                                body keeps the file&apos;s text.
+                              </p>
+                            )}
+                          </div>
+                          {importPlan.sections.length > 0 && (
+                            <ul className="import-sections">
+                              {importPlan.sections.map((section) => (
+                                <ImportSectionCard
+                                  key={section.id}
+                                  plan={importPlan}
+                                  section={section}
+                                  onMapping={(mapping) => updatePlan(changeSectionMapping(importPlan, section.id, mapping))}
+                                  onField={(slotId, field) => updatePlan(changeSlotField(importPlan, section.id, slotId, field))}
+                                />
+                              ))}
+                            </ul>
+                          )}
+                        </section>
+                      </>
+                    )}
+
+                    <details className="import-source" open={importPlan.parameterized}>
+                      <summary>LaTeX source</summary>
+                      <textarea
+                        aria-label="LaTeX source"
+                        className="code-textarea"
+                        rows={12}
+                        value={importContent}
+                        onChange={(e) => setImportContent(e.target.value)}
+                        spellCheck={false}
+                      />
+                      {!importPlan.parameterized && (
+                        <p className="field-hint">Changing a section or field above rebuilds this source.</p>
+                      )}
+                    </details>
+                  </div>
+                )}
+
+                {importError && (
+                  <p className="form-error" role="alert">
+                    {importError}
+                  </p>
+                )}
+              </div>
+              <div className="dialog-foot">
+                <button type="button" className="btn" onClick={() => setView({ kind: "list" })}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleSaveImportedTemplate}
+                  disabled={isSaving || !importContent}
+                >
+                  {isSaving ? "Saving…" : "Save and use template"}
+                </button>
+              </div>
+            </>
+          )}
+
+          {view.kind === "source" && (
+            <div className="dialog-body">
+              <pre className="template-source">{view.template.content}</pre>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+      {converterTemplate && (
+        <TemplateConverterModal
+          template={converterTemplate}
+          onSaved={onTemplatesUpdated}
+          onClose={() => setConverterTemplate(null)}
+        />
+      )}
+    </>
   );
 };
 

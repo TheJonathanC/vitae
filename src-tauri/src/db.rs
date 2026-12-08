@@ -8,6 +8,8 @@ pub struct Template {
     pub name: String,
     pub description: String,
     pub content: String,
+    #[serde(default)]
+    pub pdf_spec: Option<String>,
     pub is_builtin: bool,
     pub created_at: String,
 }
@@ -51,6 +53,9 @@ pub fn escape_latex(input: &str) -> String {
 const TEMPLATE_MODERN: &str = include_str!("../templates/modern.tex");
 const TEMPLATE_CLASSIC: &str = include_str!("../templates/classic.tex");
 const TEMPLATE_MINIMAL: &str = include_str!("../templates/minimal.tex");
+const PDFSPEC_MODERN: &str = include_str!("../templates/modern.pdfspec.json");
+const PDFSPEC_CLASSIC: &str = include_str!("../templates/classic.pdfspec.json");
+const PDFSPEC_MINIMAL: &str = include_str!("../templates/minimal.pdfspec.json");
 
 fn seed_builtin_templates(conn: &Connection) -> Result<()> {
     let now = chrono::Utc::now().to_rfc3339();
@@ -61,28 +66,31 @@ fn seed_builtin_templates(conn: &Connection) -> Result<()> {
             "Modern Professional",
             "Clean sans-serif / small-caps resume with horizontal dividers and structured sections for tech and industry professionals.",
             TEMPLATE_MODERN,
+            PDFSPEC_MODERN,
         ),
         (
             "template-classic",
             "Classic Academic",
             "Traditional serif layout with formal styling, ideal for academic CVs, research positions, and executive resumes.",
             TEMPLATE_CLASSIC,
+            PDFSPEC_CLASSIC,
         ),
         (
             "template-minimal",
             "Minimalist Single-Column",
             "Sleek and compact single-column format optimized for readability and automated ATS parsers.",
             TEMPLATE_MINIMAL,
+            PDFSPEC_MINIMAL,
         ),
     ];
 
     // Upsert so template fixes shipped in an app update reach existing installs.
     // Built-ins are read-only in the UI, so there are no user edits to preserve.
-    for (id, name, desc, content) in presets {
+    for (id, name, desc, content, pdf_spec) in presets {
         conn.execute(
-            "INSERT INTO templates (id, name, description, content, is_builtin, created_at) VALUES (?1, ?2, ?3, ?4, 1, ?5)
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, content = excluded.content, is_builtin = 1",
-            params![id, name, desc, content, &now],
+            "INSERT INTO templates (id, name, description, content, pdf_spec, is_builtin, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, content = excluded.content, pdf_spec = excluded.pdf_spec, is_builtin = 1",
+            params![id, name, desc, content, pdf_spec, &now],
         )?;
     }
 
@@ -124,11 +132,20 @@ pub fn init_database(db_path: &Path) -> Result<()> {
             name TEXT NOT NULL,
             description TEXT NOT NULL,
             content TEXT NOT NULL,
+            pdf_spec TEXT,
             is_builtin INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         )",
         [],
     )?;
+
+    let mut tmpl_stmt = conn.prepare("PRAGMA table_info(templates)")?;
+    let tmpl_columns = tmpl_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<String>>>()?;
+    if !tmpl_columns.iter().any(|c| c == "pdf_spec") {
+        conn.execute("ALTER TABLE templates ADD COLUMN pdf_spec TEXT", [])?;
+    }
 
     seed_builtin_templates(&conn)?;
 
@@ -479,18 +496,19 @@ pub fn delete_document(db_path: &Path, id: &str) -> Result<()> {
 pub fn get_all_templates(db_path: &Path) -> Result<Vec<Template>> {
     let conn = Connection::open(db_path)?;
     let mut stmt = conn.prepare(
-        "SELECT id, name, description, content, is_builtin, created_at FROM templates ORDER BY is_builtin DESC, created_at ASC"
+        "SELECT id, name, description, content, pdf_spec, is_builtin, created_at FROM templates ORDER BY is_builtin DESC, created_at ASC"
     )?;
     
     let templates = stmt.query_map([], |row| {
-        let is_builtin_int: i32 = row.get(4)?;
+        let is_builtin_int: i32 = row.get(5)?;
         Ok(Template {
             id: row.get(0)?,
             name: row.get(1)?,
             description: row.get(2)?,
             content: row.get(3)?,
+            pdf_spec: row.get(4)?,
             is_builtin: is_builtin_int != 0,
-            created_at: row.get(5)?,
+            created_at: row.get(6)?,
         })
     })?
     .collect::<Result<Vec<_>>>()?;
@@ -501,32 +519,44 @@ pub fn get_all_templates(db_path: &Path) -> Result<Vec<Template>> {
 pub fn get_template(db_path: &Path, id: &str) -> Result<Template> {
     let conn = Connection::open(db_path)?;
     let mut stmt = conn.prepare(
-        "SELECT id, name, description, content, is_builtin, created_at FROM templates WHERE id = ?1"
+        "SELECT id, name, description, content, pdf_spec, is_builtin, created_at FROM templates WHERE id = ?1"
     )?;
     
     let template = stmt.query_row([id], |row| {
-        let is_builtin_int: i32 = row.get(4)?;
+        let is_builtin_int: i32 = row.get(5)?;
         Ok(Template {
             id: row.get(0)?,
             name: row.get(1)?,
             description: row.get(2)?,
             content: row.get(3)?,
+            pdf_spec: row.get(4)?,
             is_builtin: is_builtin_int != 0,
-            created_at: row.get(5)?,
+            created_at: row.get(6)?,
         })
     })?;
     
     Ok(template)
 }
 
+#[allow(dead_code)]
 pub fn create_template(db_path: &Path, name: String, description: String, content: String) -> Result<Template> {
+    create_template_with_pdf_spec(db_path, name, description, content, None)
+}
+
+pub fn create_template_with_pdf_spec(
+    db_path: &Path,
+    name: String,
+    description: String,
+    content: String,
+    pdf_spec: Option<String>,
+) -> Result<Template> {
     let conn = Connection::open(db_path)?;
     let id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
     
     conn.execute(
-        "INSERT INTO templates (id, name, description, content, is_builtin, created_at) VALUES (?1, ?2, ?3, ?4, 0, ?5)",
-        params![&id, &name, &description, &content, &now],
+        "INSERT INTO templates (id, name, description, content, pdf_spec, is_builtin, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
+        params![&id, &name, &description, &content, &pdf_spec, &now],
     )?;
     
     Ok(Template {
@@ -534,9 +564,22 @@ pub fn create_template(db_path: &Path, name: String, description: String, conten
         name,
         description,
         content,
+        pdf_spec,
         is_builtin: false,
         created_at: now,
     })
+}
+
+pub fn update_template_pdf_spec(db_path: &Path, id: &str, pdf_spec: &str) -> Result<()> {
+    let conn = Connection::open(db_path)?;
+    let affected = conn.execute(
+        "UPDATE templates SET pdf_spec = ?1 WHERE id = ?2",
+        params![pdf_spec, id],
+    )?;
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+    Ok(())
 }
 
 pub fn delete_template(db_path: &Path, id: &str) -> Result<()> {
@@ -795,6 +838,74 @@ mod tests {
         let fake_id = uuid::Uuid::new_v4().to_string();
         let res = delete_document(&db_path, &fake_id);
         assert!(res.is_err());
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn test_templates_pdf_spec_migration_seeding_and_crud() {
+        let db_path = temp_db_path();
+        // Simulate a legacy templates table without pdf_spec column
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute(
+                "CREATE TABLE templates (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    is_builtin INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                )",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO templates (id, name, description, content, is_builtin, created_at)
+                 VALUES ('legacy-custom', 'Legacy', 'Old custom', '\\documentclass{article}', 0, '2025-01-01T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+        }
+
+        // init_database should add pdf_spec column and seed builtin pdf_specs
+        init_database(&db_path).unwrap();
+
+        let modern = get_template(&db_path, "template-modern").unwrap();
+        assert_eq!(modern.pdf_spec.as_deref(), Some(PDFSPEC_MODERN));
+        let classic = get_template(&db_path, "template-classic").unwrap();
+        assert_eq!(classic.pdf_spec.as_deref(), Some(PDFSPEC_CLASSIC));
+        let minimal = get_template(&db_path, "template-minimal").unwrap();
+        assert_eq!(minimal.pdf_spec.as_deref(), Some(PDFSPEC_MINIMAL));
+
+        let legacy = get_template(&db_path, "legacy-custom").unwrap();
+        assert_eq!(legacy.pdf_spec, None);
+
+        // create_template_with_pdf_spec stores pdf_spec and reads it back
+        let spec_json = r#"{"version":1}"#.to_string();
+        let created = create_template_with_pdf_spec(
+            &db_path,
+            "With Spec".to_string(),
+            "Desc".to_string(),
+            "\\documentclass{article}".to_string(),
+            Some(spec_json.clone()),
+        )
+        .unwrap();
+        assert_eq!(created.pdf_spec.as_deref(), Some(spec_json.as_str()));
+        let fetched = get_template(&db_path, &created.id).unwrap();
+        assert_eq!(fetched.pdf_spec.as_deref(), Some(spec_json.as_str()));
+
+        // update_template_pdf_spec updates existing template and errors on missing id
+        let updated_spec = r#"{"version":1,"updated":true}"#;
+        update_template_pdf_spec(&db_path, &created.id, updated_spec).unwrap();
+        assert_eq!(
+            get_template(&db_path, &created.id).unwrap().pdf_spec.as_deref(),
+            Some(updated_spec)
+        );
+        assert!(update_template_pdf_spec(&db_path, "does-not-exist", updated_spec).is_err());
+
+        let all = get_all_templates(&db_path).unwrap();
+        assert!(all.iter().any(|t| t.id == created.id && t.pdf_spec.as_deref() == Some(updated_spec)));
 
         let _ = std::fs::remove_file(db_path);
     }

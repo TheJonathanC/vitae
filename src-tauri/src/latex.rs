@@ -31,7 +31,7 @@ const AUX_EXTENSIONS: &[&str] = &["aux", "out", "toc", "nav", "snm", "bbl", "lot
 
 static COMPILE_MUTEX: Mutex<()> = Mutex::new(());
 static LAST_COMPILE_HASH: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
-static DETECTED_BINARY: Mutex<Option<LatexBinary>> = Mutex::new(None);
+static DETECTED_PROBE: Mutex<Option<ProbeResult>> = Mutex::new(None);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CompilationResult {
@@ -40,17 +40,47 @@ pub struct CompilationResult {
     pub errors: Vec<LatexError>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LatexError {
     pub line: Option<u32>,
     pub message: String,
     pub severity: String, // "error" or "warning"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestions: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_excerpt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+}
+
+impl LatexError {
+    pub fn simple(line: Option<u32>, message: impl Into<String>, severity: impl Into<String>) -> Self {
+        Self {
+            line,
+            message: message.into(),
+            severity: severity.into(),
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LatexBinary {
     pub path: PathBuf,
     pub is_miktex: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProbeResult {
+    pub binary: Option<LatexBinary>,
+    pub binary_path: Option<String>,
+    pub version_text: Option<String>,
+    pub xelatex_available: bool,
+    pub probe_error: Option<String>,
 }
 
 fn calculate_hash<T: Hash>(t: &T) -> u64 {
@@ -71,74 +101,396 @@ pub fn create_silent_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
     cmd
 }
 
-fn probe(candidate: &Path) -> Option<LatexBinary> {
-    let output = create_silent_command(candidate)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+/// Expands `%ENVVAR%` references case-insensitively using `lookup`.
+pub fn expand_windows_env_vars_with(input: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after_open = &rest[start + 1..];
+        if let Some(end) = after_open.find('%') {
+            let var_name = &after_open[..end];
+            if !var_name.is_empty() && !var_name.contains(['\\', '/', ';']) {
+                if let Some(val) = lookup(var_name) {
+                    out.push_str(&val);
+                    rest = &after_open[end + 1..];
+                    continue;
+                }
+            }
+            out.push('%');
+            out.push_str(var_name);
+            out.push('%');
+            rest = &after_open[end + 1..];
+        } else {
+            out.push('%');
+            rest = after_open;
+            break;
+        }
     }
-    let version = String::from_utf8_lossy(&output.stdout);
-    Some(LatexBinary {
-        path: candidate.to_path_buf(),
-        is_miktex: version.contains("MiKTeX"),
+    out.push_str(rest);
+    out
+}
+
+/// Parses a Windows semicolon-separated `PATH` value, expanding `%ENVVAR%`
+/// placeholders case-insensitively.
+pub fn parse_windows_path_entries_with(
+    raw_path: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Vec<PathBuf> {
+    raw_path
+        .split(';')
+        .map(|entry| entry.trim().trim_matches('"').trim())
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| expand_windows_env_vars_with(entry, lookup))
+        .filter(|expanded| !expanded.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+#[cfg(target_os = "windows")]
+fn lookup_env_case_insensitive(name: &str) -> Option<String> {
+    std::env::vars_os().find_map(|(k, v)| {
+        k.to_str()
+            .filter(|ks| ks.eq_ignore_ascii_case(name))
+            .map(|_| v.to_string_lossy().into_owned())
     })
 }
 
+#[cfg(target_os = "windows")]
+fn read_windows_registry_path_dirs() -> Vec<PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
+    use winreg::RegKey;
+
+    let mut dirs = Vec::new();
+    let sources = [
+        (HKEY_CURRENT_USER, "Environment"),
+        (
+            HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+        ),
+    ];
+    for (hive, subkey) in sources {
+        if let Ok(key) = RegKey::predef(hive).open_subkey_with_flags(subkey, KEY_READ) {
+            if let Ok(raw) = key.get_value::<String, _>("Path") {
+                dirs.extend(parse_windows_path_entries_with(&raw, &lookup_env_case_insensitive));
+            }
+        }
+    }
+    dirs
+}
+
+#[cfg(target_os = "windows")]
+fn read_miktex_registry_roots() -> Vec<PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
+    use winreg::RegKey;
+
+    let mut roots = Vec::new();
+    let collect_key_values = |key: &RegKey, out: &mut Vec<PathBuf>| {
+        for val_name in ["Install", "InstallRoot", "SharedRoot", "UserInstall", "BinDir"] {
+            if let Ok(val) = key.get_value::<String, _>(val_name) {
+                let expanded = expand_windows_env_vars_with(val.trim(), &lookup_env_case_insensitive);
+                if !expanded.is_empty() {
+                    out.push(PathBuf::from(expanded));
+                }
+            }
+        }
+    };
+
+    let bases = [
+        (HKEY_CURRENT_USER, r"SOFTWARE\MiKTeX.org\MiKTeX"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\MiKTeX.org\MiKTeX"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\MiKTeX.org\MiKTeX"),
+    ];
+    for (hive, subkey) in bases {
+        if let Ok(key) = RegKey::predef(hive).open_subkey_with_flags(subkey, KEY_READ) {
+            collect_key_values(&key, &mut roots);
+            if let Ok(core) = key.open_subkey_with_flags("Core", KEY_READ) {
+                collect_key_values(&core, &mut roots);
+            }
+            for child_name in key.enum_keys().flatten() {
+                if let Ok(child) = key.open_subkey_with_flags(&child_name, KEY_READ) {
+                    collect_key_values(&child, &mut roots);
+                    if let Ok(core) = child.open_subkey_with_flags("Core", KEY_READ) {
+                        collect_key_values(&core, &mut roots);
+                    }
+                }
+            }
+        }
+    }
+    roots
+}
+
+#[cfg(target_os = "windows")]
+fn push_miktex_root_candidates(root: &Path, out: &mut Vec<PathBuf>) {
+    out.push(root.join("pdflatex.exe"));
+    out.push(root.join("miktex").join("bin").join("x64").join("pdflatex.exe"));
+    out.push(root.join("miktex").join("bin").join("pdflatex.exe"));
+}
+
+#[cfg(target_os = "windows")]
+fn push_miktex_glob_candidates(parent: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(parent) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name_lower = name.to_string_lossy().to_lowercase();
+        if name_lower.starts_with("miktex") && entry.file_type().map_or(false, |t| t.is_dir()) {
+            push_miktex_root_candidates(&path, out);
+        }
+    }
+}
+
+fn push_unique_path(out: &mut Vec<PathBuf>, candidate: PathBuf) {
+    if !out.contains(&candidate) {
+        out.push(candidate);
+    }
+}
+
 fn candidate_paths() -> Vec<PathBuf> {
-    // PATH first; GUI apps on macOS don't inherit the terminal PATH, hence the fallbacks.
-    let mut candidates = vec![PathBuf::from("pdflatex")];
+    let mut candidates = Vec::new();
+    let exe_name = if cfg!(windows) { "pdflatex.exe" } else { "pdflatex" };
+
+    // Always resolve process PATH entries to full executable paths so LatexBinary.path
+    // is never bare "pdflatex".
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            if !dir.as_os_str().is_empty() {
+                push_unique_path(&mut candidates, dir.join(exe_name));
+            }
+        }
+    }
 
     #[cfg(target_os = "windows")]
     {
-        if let Ok(program_files) = std::env::var("ProgramFiles") {
-            candidates.push(PathBuf::from(&program_files).join("MiKTeX").join("miktex").join("bin").join("x64").join("pdflatex.exe"));
+        for dir in read_windows_registry_path_dirs() {
+            push_unique_path(&mut candidates, dir.join("pdflatex.exe"));
         }
-        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-            candidates.push(PathBuf::from(&local_app_data).join("Programs").join("MiKTeX").join("miktex").join("bin").join("x64").join("pdflatex.exe"));
+
+        let mut miktex_candidates = Vec::new();
+        for root in read_miktex_registry_roots() {
+            push_miktex_root_candidates(&root, &mut miktex_candidates);
         }
+
+        if let Some(local_app_data) = lookup_env_case_insensitive("LOCALAPPDATA") {
+            let programs = PathBuf::from(&local_app_data).join("Programs");
+            push_miktex_root_candidates(&programs.join("MiKTeX"), &mut miktex_candidates);
+            push_miktex_root_candidates(&programs.join("MiKTeX 2.9"), &mut miktex_candidates);
+            push_miktex_glob_candidates(&programs, &mut miktex_candidates);
+        }
+        if let Some(program_files) = lookup_env_case_insensitive("ProgramFiles") {
+            let pf = PathBuf::from(&program_files);
+            push_miktex_root_candidates(&pf.join("MiKTeX"), &mut miktex_candidates);
+            push_miktex_root_candidates(&pf.join("MiKTeX 2.9"), &mut miktex_candidates);
+            push_miktex_glob_candidates(&pf, &mut miktex_candidates);
+        }
+        if let Some(program_files_x86) = lookup_env_case_insensitive("ProgramFiles(x86)") {
+            let pfx86 = PathBuf::from(&program_files_x86);
+            push_miktex_root_candidates(&pfx86.join("MiKTeX"), &mut miktex_candidates);
+            push_miktex_root_candidates(&pfx86.join("MiKTeX 2.9"), &mut miktex_candidates);
+            push_miktex_glob_candidates(&pfx86, &mut miktex_candidates);
+        }
+        push_miktex_glob_candidates(Path::new(r"C:\"), &mut miktex_candidates);
+
+        for c in miktex_candidates {
+            push_unique_path(&mut candidates, c);
+        }
+
         for year in (2020..=2028).rev() {
-            candidates.push(PathBuf::from(format!(r"C:\texlive\{}\bin\windows\pdflatex.exe", year)));
-            candidates.push(PathBuf::from(format!(r"C:\texlive\{}\bin\win32\pdflatex.exe", year)));
+            push_unique_path(&mut candidates, PathBuf::from(format!(r"C:\texlive\{}\bin\windows\pdflatex.exe", year)));
+            push_unique_path(&mut candidates, PathBuf::from(format!(r"C:\texlive\{}\bin\win32\pdflatex.exe", year)));
         }
     }
 
     #[cfg(target_os = "macos")]
     {
-        candidates.push(PathBuf::from("/Library/TeX/texbin/pdflatex"));
-        candidates.push(PathBuf::from("/opt/homebrew/bin/pdflatex"));
-        candidates.push(PathBuf::from("/usr/local/bin/pdflatex"));
+        for p in [
+            "/Library/TeX/texbin/pdflatex",
+            "/opt/homebrew/bin/pdflatex",
+            "/usr/local/bin/pdflatex",
+        ] {
+            push_unique_path(&mut candidates, PathBuf::from(p));
+        }
     }
 
     #[cfg(target_os = "linux")]
     {
-        candidates.push(PathBuf::from("/usr/bin/pdflatex"));
-        candidates.push(PathBuf::from("/usr/local/bin/pdflatex"));
+        for p in ["/usr/bin/pdflatex", "/usr/local/bin/pdflatex"] {
+            push_unique_path(&mut candidates, PathBuf::from(p));
+        }
     }
 
     candidates
+}
+
+#[derive(Debug, Clone)]
+enum VersionProbeOutcome {
+    Ok { version_text: String },
+    Failed { detail: String },
+}
+
+fn run_version_probe(candidate: &Path) -> VersionProbeOutcome {
+    match create_silent_command(candidate)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(output) if output.status.success() => {
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let first_line = stdout.lines().next().unwrap_or(&stdout).trim().to_string();
+            VersionProbeOutcome::Ok {
+                version_text: if first_line.is_empty() { stdout } else { first_line },
+            }
+        }
+        Ok(output) => {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let combined = format!("{}\n{}", stdout.trim(), stderr.trim()).trim().to_string();
+            let code = output
+                .status
+                .code()
+                .map_or_else(|| "unknown".to_string(), |c| c.to_string());
+            let detail = if combined.is_empty() {
+                format!("exited with code {}", code)
+            } else {
+                format!("exited with code {}: {}", code, combined)
+            };
+            VersionProbeOutcome::Failed { detail }
+        }
+        Err(e) => VersionProbeOutcome::Failed {
+            detail: format!("couldn't launch: {}", e),
+        },
+    }
+}
+
+fn check_xelatex_available(bin: Option<&LatexBinary>) -> bool {
+    if let Some(bin) = bin {
+        if tool_path(bin, "xelatex").is_file() {
+            return true;
+        }
+    }
+    let xe_name = if cfg!(windows) { "xelatex.exe" } else { "xelatex" };
+    if let Some(paths) = std::env::var_os("PATH") {
+        if std::env::split_paths(&paths).any(|dir| dir.join(xe_name).is_file()) {
+            return true;
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if read_windows_registry_path_dirs()
+            .into_iter()
+            .any(|dir| dir.join(xe_name).is_file())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn format_broken_binary_guidance(candidate: &Path, detail: &str) -> String {
+    let lower = detail.to_lowercase();
+    let is_miktex_path = candidate
+        .to_string_lossy()
+        .to_lowercase()
+        .contains("miktex");
+    if is_miktex_path || lower.contains("miktex") || lower.contains("initexmf") {
+        format!(
+            "Found {} on disk, but running `--version` failed ({}). Open MiKTeX Console -> Updates -> Check for updates, or run `initexmf --dump` in a terminal, then click Check again.",
+            candidate.display(),
+            detail
+        )
+    } else {
+        format!(
+            "Found {} on disk, but running `--version` failed ({}). Repair or update your TeX installation (for MiKTeX: MiKTeX Console -> Updates or `initexmf --dump`), then click Check again.",
+            candidate.display(),
+            detail
+        )
+    }
+}
+
+fn probe_candidates_with(
+    candidates: &[PathBuf],
+    run_probe: &dyn Fn(&Path) -> VersionProbeOutcome,
+    check_xelatex: &dyn Fn(Option<&LatexBinary>) -> bool,
+) -> ProbeResult {
+    let mut first_broken: Option<(String, String)> = None;
+
+    for candidate in candidates {
+        if !candidate.is_file() {
+            continue;
+        }
+        match run_probe(candidate) {
+            VersionProbeOutcome::Ok { version_text } => {
+                let bin = LatexBinary {
+                    path: candidate.to_path_buf(),
+                    is_miktex: version_text.contains("MiKTeX"),
+                };
+                let xelatex_available = check_xelatex(Some(&bin));
+                return ProbeResult {
+                    binary_path: Some(candidate.to_string_lossy().into_owned()),
+                    version_text: if version_text.is_empty() {
+                        None
+                    } else {
+                        Some(version_text)
+                    },
+                    xelatex_available,
+                    probe_error: None,
+                    binary: Some(bin),
+                };
+            }
+            VersionProbeOutcome::Failed { detail } => {
+                if first_broken.is_none() {
+                    first_broken = Some((
+                        candidate.to_string_lossy().into_owned(),
+                        format_broken_binary_guidance(candidate, &detail),
+                    ));
+                }
+            }
+        }
+    }
+
+    let xelatex_available = check_xelatex(None);
+    if let Some((path, err)) = first_broken {
+        ProbeResult {
+            binary: None,
+            binary_path: Some(path),
+            version_text: None,
+            xelatex_available,
+            probe_error: Some(err),
+        }
+    } else {
+        ProbeResult {
+            binary: None,
+            binary_path: None,
+            version_text: None,
+            xelatex_available,
+            probe_error: None,
+        }
+    }
+}
+
+/// Probes for `pdflatex` and returns full diagnostic details including resolved
+/// path, version string, XeLaTeX availability, and actionable `probe_error` if
+/// the binary exists on disk but failed `--version`.
+pub fn detect_pdflatex_detailed(refresh: bool) -> ProbeResult {
+    let mut cached = DETECTED_PROBE.lock().unwrap_or_else(|e| e.into_inner());
+    if !refresh {
+        if let Some(prev) = cached.as_ref() {
+            if prev.binary.is_some() {
+                return prev.clone();
+            }
+        }
+    }
+    let candidates = candidate_paths();
+    let result = probe_candidates_with(&candidates, &run_version_probe, &check_xelatex_available);
+    *cached = Some(result.clone());
+    result
 }
 
 /// Finds a working pdflatex. A successful probe is cached so compiles don't pay
 /// for process spawns; `refresh` forces a new search (e.g. after the user
 /// installs a TeX distribution).
 pub fn detect_pdflatex(refresh: bool) -> Option<LatexBinary> {
-    let mut cached = DETECTED_BINARY.lock().unwrap_or_else(|e| e.into_inner());
-    if !refresh {
-        if let Some(bin) = cached.as_ref() {
-            return Some(bin.clone());
-        }
-    }
-    let found = candidate_paths().into_iter().find_map(|candidate| {
-        if candidate.components().count() > 1 && !candidate.exists() {
-            return None;
-        }
-        probe(&candidate)
-    });
-    *cached = found.clone();
-    found
+    detect_pdflatex_detailed(refresh).binary
 }
 
 /// Builds a pdflatex invocation that cannot run shell commands or read/write
@@ -873,25 +1225,429 @@ pub fn missing_resource_message(name: &str) -> String {
     )
 }
 
+/// Builds a short excerpt from compiler stdout and optional MiKTeX stderr log.
+pub fn build_raw_excerpt(stdout: &str, stderr_log: Option<&Path>) -> Option<String> {
+    let mut parts = Vec::new();
+    let stdout_lines: Vec<&str> = stdout
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    if !stdout_lines.is_empty() {
+        let start = stdout_lines.len().saturating_sub(20);
+        let tail = stdout_lines[start..].join("\n");
+        let clipped: String = if tail.chars().count() > 1400 {
+            let skip = tail.chars().count() - 1400;
+            format!("...\n{}", tail.chars().skip(skip).collect::<String>())
+        } else {
+            tail
+        };
+        parts.push(clipped);
+    }
+    if let Some(log) = stderr_log {
+        if let Ok(stderr) = fs::read_to_string(log) {
+            let err_lines: Vec<&str> = stderr
+                .lines()
+                .map(str::trim_end)
+                .filter(|l| !l.trim().is_empty())
+                .collect();
+            if !err_lines.is_empty() {
+                let start = err_lines.len().saturating_sub(12);
+                let tail = err_lines[start..].join("\n");
+                parts.push(format!("MiKTeX stderr:\n{}", tail));
+            }
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("\n\n"))
+    }
+}
+
+pub fn lualatex_blocked_error() -> LatexError {
+    LatexError {
+        line: None,
+        message: LUALATEX_MESSAGE.to_string(),
+        severity: "error".to_string(),
+        code: Some("lualatex_blocked".to_string()),
+        title: Some("LuaLaTeX is disabled for security".to_string()),
+        suggestions: Some(vec![
+            "Choose a template that works with pdfLaTeX or XeLaTeX instead of `luacode` / `luatextra`.".to_string(),
+            "Or switch to Built-in PDF to render your resume locally without LuaLaTeX.".to_string(),
+        ]),
+        raw_excerpt: None,
+        action: Some("switch_builtin".to_string()),
+    }
+}
+
+#[allow(dead_code)]
+pub fn engine_missing_error(engine: Engine, bin: &LatexBinary, raw_excerpt: Option<String>) -> LatexError {
+    let suggestions = if bin.is_miktex {
+        vec![
+            "Open MiKTeX Console -> Packages and install `xetex`.".to_string(),
+            "Or click Open LaTeX setup to check your MiKTeX installation.".to_string(),
+            "Or switch to Built-in PDF to export without XeLaTeX.".to_string(),
+        ]
+    } else {
+        vec![
+            "Run `tlmgr install xetex` (or install `texlive-xetex` with your system package manager).".to_string(),
+            "Or switch to Built-in PDF to export without XeLaTeX.".to_string(),
+        ]
+    };
+    LatexError {
+        line: None,
+        message: engine_missing_message(engine, bin),
+        severity: "error".to_string(),
+        code: Some("engine_missing".to_string()),
+        title: Some(format!("{} is not installed", engine.program())),
+        suggestions: Some(suggestions),
+        raw_excerpt,
+        action: Some("open_setup".to_string()),
+    }
+}
+
+#[allow(dead_code)]
+pub fn timeout_error(timeout: Duration, raw_excerpt: Option<String>) -> LatexError {
+    LatexError {
+        line: None,
+        message: format!(
+            "Compilation timed out after {} seconds. Check for an infinite loop (e.g. a macro that calls itself); if LaTeX is downloading packages, try again.",
+            timeout.as_secs()
+        ),
+        severity: "error".to_string(),
+        code: Some("timeout".to_string()),
+        title: Some("LaTeX compilation timed out".to_string()),
+        suggestions: Some(vec![
+            "Check your LaTeX source for an infinite macro loop (a command that expands to itself).".to_string(),
+            "If MiKTeX was downloading packages for the first time, click Clean rebuild to continue.".to_string(),
+            "Or switch to Built-in PDF for instant local PDF generation.".to_string(),
+        ]),
+        raw_excerpt,
+        action: Some("retry_clean".to_string()),
+    }
+}
+
+/// Converts a top-level `compile()` `Err(msg)` string into a structured `LatexError`
+/// (`engine_missing` or `timeout` or generic failure).
+#[allow(dead_code)]
+pub fn latex_error_for_compile_failure(err: &str) -> LatexError {
+    let lower = err.to_lowercase();
+    if lower.contains("timed out") {
+        LatexError {
+            line: None,
+            message: err.to_string(),
+            severity: "error".to_string(),
+            code: Some("timeout".to_string()),
+            title: Some("LaTeX compilation timed out".to_string()),
+            suggestions: Some(vec![
+                "Check your LaTeX source for an infinite macro loop.".to_string(),
+                "If MiKTeX was downloading packages for the first time, click Clean rebuild to retry.".to_string(),
+                "Or switch to Built-in PDF for instant local PDF generation.".to_string(),
+            ]),
+            raw_excerpt: None,
+            action: Some("retry_clean".to_string()),
+        }
+    } else if lower.contains("xelatex") || lower.contains("failed to run pdflatex") {
+        LatexError {
+            line: None,
+            message: err.to_string(),
+            severity: "error".to_string(),
+            code: Some("engine_missing".to_string()),
+            title: Some("Required LaTeX compiler is missing".to_string()),
+            suggestions: Some(vec![
+                "Open LaTeX Setup to verify or install MiKTeX / XeLaTeX.".to_string(),
+                "Or switch to Built-in PDF to export without LaTeX.".to_string(),
+            ]),
+            raw_excerpt: None,
+            action: Some("open_setup".to_string()),
+        }
+    } else {
+        LatexError {
+            line: None,
+            message: err.to_string(),
+            severity: "error".to_string(),
+            code: Some("silent_failure".to_string()),
+            title: Some("Compilation failed".to_string()),
+            suggestions: Some(vec![
+                "Click Clean rebuild to retry.".to_string(),
+                "Or switch to Built-in PDF.".to_string(),
+            ]),
+            raw_excerpt: None,
+            action: Some("retry_clean".to_string()),
+        }
+    }
+}
+
+fn syntax_title_and_suggestions(message: &str) -> (String, Vec<String>) {
+    let lower = message.to_lowercase();
+    if lower.contains("undefined control sequence") {
+        (
+            "Undefined LaTeX command".to_string(),
+            vec![
+                "Check the highlighted line for a misspelled `\\command` or a missing `\\usepackage{...}`.".to_string(),
+                "If this came from resume text, special characters like `&`, `%`, `$`, `_`, or `#` may need a backslash (`\\&`, `\\%`).".to_string(),
+                "Click Open LaTeX source to inspect that line.".to_string(),
+            ],
+        )
+    } else if lower.contains("missing $") || lower.contains("extra }") || lower.contains("missing }") {
+        (
+            "Unmatched braces or unescaped symbol".to_string(),
+            vec![
+                "Check for an unescaped `_`, `^`, or `$` in normal text (write `\\_` or `\\$` instead).".to_string(),
+                "Make sure every `{` has a matching `}` on the highlighted line.".to_string(),
+            ],
+        )
+    } else if lower.contains("environment") && lower.contains("undefined") {
+        (
+            "Unknown LaTeX environment".to_string(),
+            vec![
+                "Check the spelling of `\\begin{...}` and `\\end{...}` on the highlighted line.".to_string(),
+                "Make sure the package defining that environment is loaded with `\\usepackage{...}`.".to_string(),
+            ],
+        )
+    } else if lower.contains("fatal error") || lower.contains("emergency stop") {
+        (
+            "LaTeX stopped on a fatal error".to_string(),
+            vec![
+                "Fix the first error listed above — fatal stop happens right after an unrecoverable error.".to_string(),
+                "Or click Clean rebuild if an earlier interrupted compile left bad temp files.".to_string(),
+            ],
+        )
+    } else {
+        (
+            "LaTeX syntax error".to_string(),
+            vec![
+                "Open the LaTeX source at the highlighted line and check for typos or unescaped characters (`&`, `%`, `$`, `_`, `#`).".to_string(),
+                "If this error started after editing, undo the last change or switch to Built-in PDF.".to_string(),
+            ],
+        )
+    }
+}
+
+fn enrich_parsed_error(mut err: LatexError, aux_corrupted: bool) -> LatexError {
+    if err.severity != "error" {
+        return err;
+    }
+    let lower = err.message.to_lowercase();
+    if needs_unicode_engine(&err.message) {
+        err.code = Some("needs_xelatex".to_string());
+        err.title = Some("Template requires XeLaTeX".to_string());
+        err.suggestions = Some(vec![
+            "Install `xetex` in MiKTeX Console (or `tlmgr install xetex`) so Vitae can switch to XeLaTeX automatically.".to_string(),
+            "Or switch to Built-in PDF to render without XeLaTeX.".to_string(),
+        ]);
+        err.action = Some("open_setup".to_string());
+    } else if aux_corrupted {
+        err.code = Some("aux_corruption".to_string());
+        err.title = Some("Corrupted auxiliary build file".to_string());
+        err.suggestions = Some(vec![
+            "Click Clean rebuild to clear stale `.aux` / `.out` temporary files and recompile.".to_string(),
+            "If it still fails, check the LaTeX source for broken cross-references or labels.".to_string(),
+        ]);
+        err.action = Some("retry_clean".to_string());
+    } else if let Some(font) = parse_missing_system_font(&err.message) {
+        err.code = Some("missing_system_font".to_string());
+        err.title = Some(format!("System font \"{}\" not found", font));
+        err.suggestions = Some(vec![
+            format!("Install the \"{}\" font on your computer or choose another font in the LaTeX source.", font),
+            "Or switch to Built-in PDF to render with Vitae's embedded fonts.".to_string(),
+        ]);
+        err.action = Some("open_source".to_string());
+    } else if let Some(file) = parse_missing_file(&err.message) {
+        if is_font_file(&file) {
+            err.code = Some("missing_font".to_string());
+            err.title = Some(format!("Missing LaTeX font `{}`", file));
+            err.suggestions = Some(vec![
+                "Refresh MiKTeX's font map files (`initexmf --mkmaps`) or run `updmap-user`.".to_string(),
+                "Or switch to Built-in PDF to render with embedded fonts.".to_string(),
+            ]);
+            err.action = Some("open_setup".to_string());
+        } else {
+            err.code = Some("missing_package".to_string());
+            err.title = Some(format!("Missing LaTeX package `{}`", file));
+            err.suggestions = Some(vec![
+                format!("Install the package providing `{}` in MiKTeX Console (or `tlmgr install`).", file),
+                "Or switch to Built-in PDF to export immediately without installing packages.".to_string(),
+            ]);
+            err.action = Some("switch_builtin".to_string());
+        }
+    } else if let Some(font) = missing_font(&format!("!{}", err.message)) {
+        err.code = Some("missing_font".to_string());
+        err.title = Some(format!("Missing LaTeX font `{}`", font));
+        err.suggestions = Some(vec![
+            "Open MiKTeX Console -> Tasks -> Refresh font map files (or run `updmap-user`).".to_string(),
+            "Or switch to Built-in PDF.".to_string(),
+        ]);
+        err.action = Some("open_setup".to_string());
+    } else if let Some(res) = parse_missing_resource(&err.message) {
+        err.code = Some("missing_resource".to_string());
+        err.title = Some(format!("Missing external file `{}`", res));
+        err.suggestions = Some(vec![
+            format!("Remove `{}` from the LaTeX source or embed its contents directly.", res),
+            "Vitae compiles each resume from a single self-contained file.".to_string(),
+        ]);
+        err.action = Some("open_source".to_string());
+    } else if lower.contains("emergency stop") || !err.message.is_empty() {
+        let (title, suggestions) = syntax_title_and_suggestions(&err.message);
+        err.code = Some("syntax_error".to_string());
+        err.title = Some(title);
+        err.suggestions = Some(suggestions);
+        err.action = Some("open_source".to_string());
+    }
+    err
+}
+
 /// The clearest explanation for a failed run, if Vitae recognises the cause.
+#[allow(dead_code)]
 fn explain_failure(output: &str, bin: &LatexBinary, failure: Option<&InstallFailure>, stderr_log: &Path) -> Option<String> {
+    explain_failure_error(output, bin, failure, stderr_log).map(|e| e.message)
+}
+
+fn explain_failure_error(
+    output: &str,
+    bin: &LatexBinary,
+    failure: Option<&InstallFailure>,
+    stderr_log: &Path,
+) -> Option<LatexError> {
+    let excerpt = build_raw_excerpt(output, Some(stderr_log));
+
+    if needs_unicode_engine(output) {
+        return Some(LatexError {
+            line: None,
+            message: engine_missing_message(Engine::XeLatex, bin),
+            severity: "error".to_string(),
+            code: Some("needs_xelatex".to_string()),
+            title: Some("Template requires XeLaTeX".to_string()),
+            suggestions: Some(vec![
+                if bin.is_miktex {
+                    "Open MiKTeX Console -> Packages and install `xetex`, then click Clean rebuild.".to_string()
+                } else {
+                    "Run `tlmgr install xetex` (or install `texlive-xetex`), then click Clean rebuild.".to_string()
+                },
+                "Or switch to Built-in PDF to render without XeLaTeX.".to_string(),
+            ]),
+            raw_excerpt: excerpt,
+            action: Some("open_setup".to_string()),
+        });
+    }
+
     if let Some(font) = parse_missing_system_font(output) {
-        return Some(missing_system_font_message(&font));
+        return Some(LatexError {
+            line: None,
+            message: missing_system_font_message(&font),
+            severity: "error".to_string(),
+            code: Some("missing_system_font".to_string()),
+            title: Some(format!("System font \"{}\" not found", font)),
+            suggestions: Some(vec![
+                format!("Install the \"{}\" font on your computer, or change the font name in the LaTeX source.", font),
+                "Or switch to Built-in PDF to use Vitae's embedded fonts.".to_string(),
+            ]),
+            raw_excerpt: excerpt,
+            action: Some("open_source".to_string()),
+        });
     }
     if let Some(file) = parse_missing_file(output) {
         if bin.is_miktex && is_font_file(&file) {
-            return Some(missing_font_message(&file, bin));
+            return Some(LatexError {
+                line: None,
+                message: missing_font_message(&file, bin),
+                severity: "error".to_string(),
+                code: Some("missing_font".to_string()),
+                title: Some(format!("Missing LaTeX font `{}`", file)),
+                suggestions: Some(vec![
+                    "Open MiKTeX Console -> Tasks -> Refresh file name database and Refresh font map files.".to_string(),
+                    "Or run `initexmf --update-fndb` and `initexmf --mkmaps`, then click Clean rebuild.".to_string(),
+                    "Or switch to Built-in PDF to export immediately.".to_string(),
+                ]),
+                raw_excerpt: excerpt,
+                action: Some("open_setup".to_string()),
+            });
         }
         // Prefer what the installer said; otherwise whatever MiKTeX printed during the run.
         let fallback = failure.cloned().or_else(|| {
-            fs::read_to_string(stderr_log).ok().and_then(|log| miktex_diagnostics(&log)).map(InstallFailure::Other)
+            fs::read_to_string(stderr_log)
+                .ok()
+                .and_then(|log| miktex_diagnostics(&log))
+                .map(InstallFailure::Other)
         });
-        return Some(missing_file_message(&file, bin, fallback.as_ref()));
+        let message = missing_file_message(&file, bin, fallback.as_ref());
+        let stem = file.rsplit_once('.').map_or(file.as_str(), |(s, _)| s);
+        let (suggestions, action) = if fallback.as_ref() == Some(&InstallFailure::NotPublished) {
+            (
+                vec![
+                    format!("`{}` is a custom class/style file that came with the template, not a CTAN package.", file),
+                    "Use one of Vitae's built-in templates, or switch to Built-in PDF.".to_string(),
+                ],
+                "switch_builtin",
+            )
+        } else if bin.is_miktex {
+            let pkg = miktex_package_for(&file).unwrap_or_else(|| stem.to_string());
+            (
+                vec![
+                    "Open MiKTeX Console -> Updates -> Check for updates (MiKTeX requires an initial update check before auto-installing packages).".to_string(),
+                    format!("Or install `{}` manually under MiKTeX Console -> Packages, then click Clean rebuild.", pkg),
+                    "Or switch to Built-in PDF to export immediately without LaTeX packages.".to_string(),
+                ],
+                "open_setup",
+            )
+        } else {
+            (
+                vec![
+                    format!("Run `tlmgr install {}` (or install via your system package manager).", stem),
+                    "Or switch to Built-in PDF to export without installing LaTeX packages.".to_string(),
+                ],
+                "switch_builtin",
+            )
+        };
+        return Some(LatexError {
+            line: None,
+            message,
+            severity: "error".to_string(),
+            code: Some("missing_package".to_string()),
+            title: Some(format!("Missing LaTeX package `{}`", file)),
+            suggestions: Some(suggestions),
+            raw_excerpt: excerpt,
+            action: Some(action.to_string()),
+        });
     }
     if let Some(font) = missing_font(output) {
-        return Some(missing_font_message(&font, bin));
+        let suggestions = if bin.is_miktex {
+            vec![
+                "Open MiKTeX Console -> Tasks -> Refresh file name database and Refresh font map files.".to_string(),
+                "Or run `initexmf --mkmaps` in a terminal, then click Clean rebuild.".to_string(),
+                "Or switch to Built-in PDF.".to_string(),
+            ]
+        } else {
+            vec![
+                "Run `updmap-user` (or `sudo updmap-sys`), then click Clean rebuild.".to_string(),
+                "Or switch to Built-in PDF.".to_string(),
+            ]
+        };
+        return Some(LatexError {
+            line: None,
+            message: missing_font_message(&font, bin),
+            severity: "error".to_string(),
+            code: Some("missing_font".to_string()),
+            title: Some(format!("Missing LaTeX font `{}`", font)),
+            suggestions: Some(suggestions),
+            raw_excerpt: excerpt,
+            action: Some("open_setup".to_string()),
+        });
     }
-    parse_missing_resource(output).map(|name| missing_resource_message(&name))
+    parse_missing_resource(output).map(|name| LatexError {
+        line: None,
+        message: missing_resource_message(&name),
+        severity: "error".to_string(),
+        code: Some("missing_resource".to_string()),
+        title: Some(format!("Missing external file `{}`", name)),
+        suggestions: Some(vec![
+            format!("Remove the reference to `{}` from the LaTeX source, or paste its contents inline.", name),
+            "Or switch to Built-in PDF to render your resume without external file dependencies.".to_string(),
+        ]),
+        raw_excerpt: excerpt,
+        action: Some("open_source".to_string()),
+    })
 }
 
 /// True when `pdf` was written during this compile (the clock slack covers coarse
@@ -969,14 +1725,6 @@ fn pdf_path_string(pdf_file: &Path) -> Result<String, String> {
         .replace('\\', "/"))
 }
 
-fn failed(message: String) -> CompilationResult {
-    CompilationResult {
-        success: false,
-        pdf_path: None,
-        errors: vec![LatexError { line: None, message, severity: "error".to_string() }],
-    }
-}
-
 /// Compiles `content` for document `id` inside `temp_dir`. The caller must have
 /// validated `id` (it is used to build file names).
 ///
@@ -1017,7 +1765,11 @@ pub fn compile(
 
     let mut engine = required_engine(content);
     if engine == Engine::LuaLatex {
-        return Ok(failed(LUALATEX_MESSAGE.to_string()));
+        return Ok(CompilationResult {
+            success: false,
+            pdf_path: None,
+            errors: vec![lualatex_blocked_error()],
+        });
     }
 
     // pdfTeX also gets any map files found for fonts the installation never enabled.
@@ -1153,9 +1905,22 @@ pub fn compile(
     }
 
     let mut errors = parse_latex_errors(&pass.stdout);
+    let excerpt = build_raw_excerpt(&pass.stdout, Some(&err_log));
     if !pass.success {
-        if let Some(message) = explain_failure(&pass.stdout, bin, install_error.as_ref(), &err_log) {
-            errors.insert(0, LatexError { line: None, message, severity: "error".to_string() });
+        if let Some(explained) = explain_failure_error(&pass.stdout, bin, install_error.as_ref(), &err_log) {
+            errors.insert(0, explained);
+        }
+        if failed_in_aux_file(&pass.stdout, id) {
+            for err in errors.iter_mut().filter(|e| e.severity == "error") {
+                if err.code.as_deref() == Some("syntax_error") || err.code.is_none() {
+                    *err = enrich_parsed_error(err.clone(), true);
+                }
+            }
+        }
+        for err in errors.iter_mut().filter(|e| e.severity == "error") {
+            if err.raw_excerpt.is_none() {
+                err.raw_excerpt = excerpt.clone();
+            }
         }
     }
 
@@ -1169,7 +1934,20 @@ pub fn compile(
         errors.push(LatexError {
             line: None,
             message: silent_failure_message(engine.program(), pass.code, &pass.stdout, notes.as_deref(), fresh_pdf),
-            severity: if fresh_pdf { "warning" } else { "error" }.to_string(),
+            severity: if fresh_pdf { "warning".to_string() } else { "error".to_string() },
+            code: Some("silent_failure".to_string()),
+            title: Some(if fresh_pdf {
+                "Compiler exited with a warning".to_string()
+            } else {
+                "LaTeX stopped without reporting an error".to_string()
+            }),
+            suggestions: Some(vec![
+                "Expand the compiler log excerpt below to see the final lines from LaTeX and MiKTeX.".to_string(),
+                "Click Clean rebuild, or open MiKTeX Console -> Updates if MiKTeX reported a pending update.".to_string(),
+                "Or switch to Built-in PDF to export without MiKTeX.".to_string(),
+            ]),
+            raw_excerpt: excerpt.clone(),
+            action: Some("retry_clean".to_string()),
         });
     }
     let has_errors = errors.iter().any(|e| e.severity == "error");
@@ -1183,6 +1961,14 @@ pub fn compile(
                     line: None,
                     message: "PDF file was not generated".to_string(),
                     severity: "error".to_string(),
+                    code: Some("silent_failure".to_string()),
+                    title: Some("No PDF file was produced".to_string()),
+                    suggestions: Some(vec![
+                        "Click Clean rebuild to retry compiling.".to_string(),
+                        "Or switch to Built-in PDF to export without LaTeX.".to_string(),
+                    ]),
+                    raw_excerpt: excerpt,
+                    action: Some("retry_clean".to_string()),
                 }]
             } else {
                 errors
@@ -1251,11 +2037,15 @@ pub fn parse_latex_errors(output: &str) -> Vec<LatexError> {
             };
 
             let trimmed_file = file_candidate.trim();
+            let is_aux_file = AUX_EXTENSIONS
+                .iter()
+                .any(|ext| trimmed_file.ends_with(&format!(".{}", ext)));
             let is_source_file = (trimmed_file.contains('/')
                 || trimmed_file.contains('\\')
                 || trimmed_file.ends_with(".tex")
                 || trimmed_file.ends_with(".sty")
-                || trimmed_file.ends_with(".cls"))
+                || trimmed_file.ends_with(".cls")
+                || is_aux_file)
                 && !trimmed_file.starts_with("Package")
                 && !trimmed_file.starts_with("File")
                 && !trimmed_file.starts_with("Timestamp")
@@ -1286,12 +2076,16 @@ pub fn parse_latex_errors(output: &str) -> Vec<LatexError> {
                                 }) {
                                     existing.line = Some(line_num);
                                     existing.message = message;
+                                    *existing = enrich_parsed_error(existing.clone(), is_aux_file);
                                 } else {
-                                    errors.push(LatexError {
-                                        line: Some(line_num),
-                                        message,
-                                        severity: severity.to_string(),
-                                    });
+                                    errors.push(enrich_parsed_error(
+                                        LatexError::simple(
+                                            Some(line_num),
+                                            message,
+                                            severity,
+                                        ),
+                                        is_aux_file,
+                                    ));
                                 }
                             }
                             matched_file_line_error = true;
@@ -1321,11 +2115,14 @@ pub fn parse_latex_errors(output: &str) -> Vec<LatexError> {
             });
 
             if !already_exists {
-                errors.push(LatexError {
-                    line: None,
-                    message,
-                    severity: "error".to_string(),
-                });
+                errors.push(enrich_parsed_error(
+                    LatexError::simple(
+                        None,
+                        message,
+                        "error",
+                    ),
+                    false,
+                ));
             }
         } else if lower.contains("warning:") || lower.contains("latex warning") || lower.contains("latex font warning") {
             let mut line_num = None;
@@ -1351,11 +2148,11 @@ pub fn parse_latex_errors(output: &str) -> Vec<LatexError> {
             });
 
             if !already_exists {
-                errors.push(LatexError {
-                    line: line_num,
+                errors.push(LatexError::simple(
+                    line_num,
                     message,
-                    severity: "warning".to_string(),
-                });
+                    "warning",
+                ));
             }
         }
     }
@@ -2178,5 +2975,148 @@ ns3-Regular-tlf-ts1--base at 600 not found\r
         assert!(!bad.success);
         assert!(bad.errors.iter().any(|e| e.severity == "error" && e.line == Some(1)), "{:?}", bad.errors);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_windows_registry_path_parsing_and_env_var_expansion() {
+        let lookup = |name: &str| -> Option<String> {
+            match name.to_ascii_uppercase().as_str() {
+                "LOCALAPPDATA" => Some(r"C:\Users\Alex\AppData\Local".to_string()),
+                "PROGRAMFILES" => Some(r"C:\Program Files".to_string()),
+                _ => None,
+            }
+        };
+
+        let raw = r#" "%localappdata%\Programs\MiKTeX\miktex\bin\x64" ; ; %ProgramFiles%\MiKTeX 2.9\miktex\bin\x64 ; %UNKNOWN_VAR%\bin "#;
+        let parsed = parse_windows_path_entries_with(raw, &lookup);
+        assert_eq!(
+            parsed,
+            vec![
+                PathBuf::from(r"C:\Users\Alex\AppData\Local\Programs\MiKTeX\miktex\bin\x64"),
+                PathBuf::from(r"C:\Program Files\MiKTeX 2.9\miktex\bin\x64"),
+                PathBuf::from(r"%UNKNOWN_VAR%\bin"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_probe_result_reports_broken_binary_with_guidance() {
+        let dir = temp_work_dir();
+        let fake_exe = dir.join("MiKTeX").join("miktex").join("bin").join("x64").join("pdflatex.exe");
+        fs::create_dir_all(fake_exe.parent().unwrap()).unwrap();
+        fs::write(&fake_exe, b"not-a-real-exe").unwrap();
+
+        let missing_exe = dir.join("missing").join("pdflatex.exe");
+        let result = probe_candidates_with(
+            &[missing_exe, fake_exe.clone()],
+            &|_| VersionProbeOutcome::Failed {
+                detail: "exited with code 1: initexmf needed".to_string(),
+            },
+            &|_| false,
+        );
+
+        assert!(result.binary.is_none());
+        assert_eq!(result.binary_path.as_deref(), Some(fake_exe.to_string_lossy().as_ref()));
+        let err = result.probe_error.expect("probe_error should be populated");
+        assert!(err.contains("MiKTeX Console -> Updates") && err.contains("initexmf --dump"), "{}", err);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_probe_result_stores_full_path_and_detects_xelatex() {
+        let dir = temp_work_dir();
+        let bin_dir = dir.join("MiKTeX").join("miktex").join("bin").join("x64");
+        fs::create_dir_all(&bin_dir).unwrap();
+        let pdflatex_exe = bin_dir.join(if cfg!(windows) { "pdflatex.exe" } else { "pdflatex" });
+        let xelatex_exe = bin_dir.join(if cfg!(windows) { "xelatex.exe" } else { "xelatex" });
+        fs::write(&pdflatex_exe, b"bin").unwrap();
+        fs::write(&xelatex_exe, b"bin").unwrap();
+
+        let result = probe_candidates_with(
+            &[pdflatex_exe.clone()],
+            &|_| VersionProbeOutcome::Ok {
+                version_text: "MiKTeX-pdfTeX 4.18 (MiKTeX 24.1)".to_string(),
+            },
+            &|bin| bin.is_some_and(|b| tool_path(b, "xelatex").is_file()),
+        );
+
+        let bin = result.binary.expect("binary detected");
+        assert_eq!(bin.path, pdflatex_exe);
+        assert!(bin.path.is_absolute(), "LatexBinary.path must be a full resolved PathBuf");
+        assert!(bin.is_miktex);
+        assert!(result.xelatex_available);
+        assert_eq!(result.version_text.as_deref(), Some("MiKTeX-pdfTeX 4.18 (MiKTeX 24.1)"));
+        assert!(result.probe_error.is_none());
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_enriched_latex_error_payloads_cover_all_classes() {
+        let miktex = LatexBinary { path: PathBuf::from("C:/MiKTeX/miktex/bin/x64/pdflatex.exe"), is_miktex: true };
+        let texlive = LatexBinary { path: PathBuf::from("/usr/bin/pdflatex"), is_miktex: false };
+        let no_log = Path::new("/nonexistent/stderr.log");
+
+        // 1. missing_package
+        let pkg_err = explain_failure_error("! LaTeX Error: File `moderncv.cls' not found.", &miktex, None, no_log).unwrap();
+        assert_eq!(pkg_err.code.as_deref(), Some("missing_package"));
+        assert!(pkg_err.title.as_ref().unwrap().contains("moderncv.cls"));
+        assert!(!pkg_err.suggestions.as_ref().unwrap().is_empty());
+        assert_eq!(pkg_err.action.as_deref(), Some("open_setup"));
+
+        // 2. missing_font
+        let font_err = explain_failure_error(FONT_FAILURE, &miktex, None, no_log).unwrap();
+        assert_eq!(font_err.code.as_deref(), Some("missing_font"));
+        assert!(font_err.title.as_ref().unwrap().contains("SourceSans3-Regular"));
+        assert_eq!(font_err.action.as_deref(), Some("open_setup"));
+
+        // 3. missing_system_font
+        let sys_font_err = explain_failure_error("! Package fontspec Error: The font \"Inter\" cannot be found.", &miktex, None, no_log).unwrap();
+        assert_eq!(sys_font_err.code.as_deref(), Some("missing_system_font"));
+        assert!(sys_font_err.title.as_ref().unwrap().contains("Inter"));
+        assert_eq!(sys_font_err.action.as_deref(), Some("open_source"));
+
+        // 4. missing_resource
+        let res_err = explain_failure_error("! LaTeX Error: File `headshot.png' not found.", &miktex, None, no_log).unwrap();
+        assert_eq!(res_err.code.as_deref(), Some("missing_resource"));
+        assert!(res_err.title.as_ref().unwrap().contains("headshot.png"));
+        assert_eq!(res_err.action.as_deref(), Some("open_source"));
+
+        // 5. needs_xelatex
+        let xe_err = explain_failure_error("! Fatal Package fontspec Error: The fontspec package requires either XeTeX or LuaTeX.", &miktex, None, no_log).unwrap();
+        assert_eq!(xe_err.code.as_deref(), Some("needs_xelatex"));
+        assert_eq!(xe_err.action.as_deref(), Some("open_setup"));
+
+        // 6. lualatex_blocked
+        let lua_err = lualatex_blocked_error();
+        assert_eq!(lua_err.code.as_deref(), Some("lualatex_blocked"));
+        assert_eq!(lua_err.action.as_deref(), Some("switch_builtin"));
+
+        // 7. engine_missing
+        let eng_err = engine_missing_error(Engine::XeLatex, &texlive, Some("log".into()));
+        assert_eq!(eng_err.code.as_deref(), Some("engine_missing"));
+        assert_eq!(eng_err.action.as_deref(), Some("open_setup"));
+        assert_eq!(eng_err.raw_excerpt.as_deref(), Some("log"));
+
+        // 8. timeout
+        let to_err = timeout_error(Duration::from_secs(120), Some("looping".into()));
+        assert_eq!(to_err.code.as_deref(), Some("timeout"));
+        assert_eq!(to_err.action.as_deref(), Some("retry_clean"));
+
+        // 9. aux_corruption
+        let aux_errs = parse_latex_errors("./doc.aux:4: Missing \\endcsname inserted.\n");
+        assert_eq!(aux_errs[0].code.as_deref(), Some("aux_corruption"));
+        assert_eq!(aux_errs[0].action.as_deref(), Some("retry_clean"));
+
+        // 10. syntax_error
+        let syn_errs = parse_latex_errors("./doc.tex:12: Undefined control sequence.\n");
+        assert_eq!(syn_errs[0].code.as_deref(), Some("syntax_error"));
+        assert_eq!(syn_errs[0].action.as_deref(), Some("open_source"));
+        assert!(!syn_errs[0].suggestions.as_ref().unwrap().is_empty());
+
+        // 11. silent_failure
+        let silent_err = latex_error_for_compile_failure("unexpected exit");
+        assert_eq!(silent_err.code.as_deref(), Some("silent_failure"));
+        assert_eq!(silent_err.action.as_deref(), Some("retry_clean"));
     }
 }

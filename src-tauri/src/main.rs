@@ -4,6 +4,7 @@
 mod ai;
 mod db;
 mod latex;
+mod pdf_engine;
 mod tex_setup;
 
 use base64::Engine as _;
@@ -113,9 +114,25 @@ fn create_template(
     name: String,
     description: String,
     content: String,
+    pdf_spec: Option<String>,
 ) -> Result<Template, String> {
     let db_path = db_path(&app)?;
-    db::create_template(&db_path, name, description, content).map_err(|e| e.to_string())
+    db::create_template_with_pdf_spec(&db_path, name, description, content, pdf_spec)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn update_template_pdf_spec(
+    app: tauri::AppHandle,
+    id: String,
+    pdf_spec: String,
+) -> Result<(), String> {
+    pdf_engine::validate_pdf_spec(&pdf_spec)?;
+    let db_path = db_path(&app)?;
+    db::update_template_pdf_spec(&db_path, &id, &pdf_spec).map_err(|e| match e {
+        rusqlite::Error::QueryReturnedNoRows => "Template not found".to_string(),
+        other => other.to_string(),
+    })
 }
 
 #[tauri::command]
@@ -146,10 +163,35 @@ async fn compile_latex(app: tauri::AppHandle, id: String, content: String) -> Re
         let bin = latex::detect_pdflatex(false).ok_or_else(|| {
             "pdflatex was not found. Install a LaTeX distribution (MiKTeX, MacTeX or TeX Live) and make sure pdflatex is in PATH.".to_string()
         })?;
-        latex::compile(&bin, &temp_dir, &id, &content, latex::COMPILE_TIMEOUT)
+        match latex::compile(&bin, &temp_dir, &id, &content, latex::COMPILE_TIMEOUT) {
+            Ok(result) => Ok(result),
+            Err(err_str) => Ok(CompilationResult {
+                success: false,
+                pdf_path: None,
+                errors: vec![latex::latex_error_for_compile_failure(&err_str)],
+            }),
+        }
     })
     .await
     .map_err(|e| format!("Compilation task failed: {}", e))?
+}
+
+/// Renders a PDF directly with the built-in Rust PDF engine without requiring LaTeX.
+#[tauri::command]
+async fn compile_builtin_pdf(
+    app: tauri::AppHandle,
+    id: String,
+    pdf_spec: String,
+    resume_data: String,
+) -> Result<CompilationResult, String> {
+    validate_id(&id)?;
+    let temp_dir = temp_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        latex::forget_document(&id);
+        pdf_engine::compile(&temp_dir, &id, &pdf_spec, &resume_data)
+    })
+    .await
+    .map_err(|e| format!("Built-in PDF compilation task failed: {}", e))
 }
 
 /// Save dialogs on some Linux desktops don't append the filter's extension.
@@ -209,6 +251,10 @@ struct TexStatus {
     kind: Option<String>,
     platform: String,
     linux_command: Option<tex_setup::InstallCommand>,
+    binary_path: Option<String>,
+    version_text: Option<String>,
+    xelatex_available: bool,
+    probe_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -217,29 +263,112 @@ struct TexInstallProgress {
     message: String,
 }
 
+fn tex_status_from_probe(
+    probe: latex::ProbeResult,
+    linux_command: Option<tex_setup::InstallCommand>,
+) -> TexStatus {
+    TexStatus {
+        installed: probe.binary.is_some(),
+        kind: probe
+            .binary
+            .as_ref()
+            .map(|b| if b.is_miktex { "miktex" } else { "texlive" }.to_string()),
+        platform: match std::env::consts::OS {
+            "windows" => "windows",
+            "macos" => "macos",
+            _ => "linux",
+        }
+        .to_string(),
+        linux_command,
+        binary_path: probe.binary_path,
+        version_text: probe.version_text,
+        xelatex_available: probe.xelatex_available,
+        probe_error: probe.probe_error,
+    }
+}
+
+fn verify_install_diagnostics(
+    probe: &latex::ProbeResult,
+    install_dir: &std::path::Path,
+) -> tex_setup::SetupDiagnostics {
+    let mut raw_parts = Vec::new();
+    if let Some(path) = &probe.binary_path {
+        raw_parts.push(format!("Detected path: {}", path));
+    }
+    if let Some(err) = &probe.probe_error {
+        raw_parts.push(format!("Probe error: {}", err));
+    }
+    let raw_output = if raw_parts.is_empty() {
+        format!(
+            "pdflatex.exe was not found under {} or on PATH.",
+            install_dir.display()
+        )
+    } else {
+        raw_parts.join("\n")
+    };
+
+    let probable_cause = if let Some(err) = &probe.probe_error {
+        format!(
+            "MiKTeX finished installing, but pdflatex.exe failed verification: {}",
+            err
+        )
+    } else {
+        "MiKTeX finished installing, but Vitae couldn't find a working pdflatex.exe yet."
+            .to_string()
+    };
+
+    let mut solutions = Vec::new();
+    if let Some(err) = &probe.probe_error {
+        solutions.push(err.clone());
+    }
+    solutions.push(
+        "Click Check again in Setup — MiKTeX may just be finishing background configuration."
+            .to_string(),
+    );
+    solutions.push(
+        "Open MiKTeX Console from the Start menu, run Updates -> Check for updates, then click Check again."
+            .to_string(),
+    );
+    solutions.push(
+        "Or switch to Built-in PDF anytime to export resumes without MiKTeX.".to_string(),
+    );
+
+    tex_setup::SetupDiagnostics {
+        phase: "verify".to_string(),
+        exit_code: None,
+        command: probe.binary_path.clone().unwrap_or_else(|| {
+            install_dir
+                .join("miktex")
+                .join("bin")
+                .join("x64")
+                .join("pdflatex.exe")
+                .display()
+                .to_string()
+        }),
+        raw_output,
+        probable_cause,
+        solutions,
+        can_retry_auto: false,
+    }
+}
+
+fn serialize_setup_diagnostics(diag: &tex_setup::SetupDiagnostics) -> String {
+    serde_json::to_string(diag).unwrap_or_else(|_| diag.probable_cause.clone())
+}
+
 /// Re-detects LaTeX (so a fresh install is picked up without restarting Vitae)
 /// and reports what the setup guide should offer on this OS.
 #[tauri::command]
 async fn get_tex_status() -> Result<TexStatus, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let bin = latex::detect_pdflatex(true);
+        let probe = latex::detect_pdflatex_detailed(true);
         let linux_command = if cfg!(target_os = "linux") {
             let os_release = fs::read_to_string("/etc/os-release").unwrap_or_default();
             tex_setup::linux_install_command(&os_release, &tex_setup::on_path)
         } else {
             None
         };
-        TexStatus {
-            installed: bin.is_some(),
-            kind: bin.map(|b| if b.is_miktex { "miktex" } else { "texlive" }.to_string()),
-            platform: match std::env::consts::OS {
-                "windows" => "windows",
-                "macos" => "macos",
-                _ => "linux",
-            }
-            .to_string(),
-            linux_command,
-        }
+        tex_status_from_probe(probe, linux_command)
     })
     .await
     .map_err(|e| e.to_string())
@@ -258,24 +387,54 @@ async fn install_miktex(app: tauri::AppHandle, package_set: String) -> Result<()
     let result = tauri::async_runtime::spawn_blocking(move || {
         let local = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
-            .ok_or_else(|| "Couldn't find your user folder.".to_string())?;
+            .ok_or_else(|| {
+                let diag = tex_setup::SetupDiagnostics {
+                    phase: "setup".to_string(),
+                    exit_code: None,
+                    command: "env::var_os(\"LOCALAPPDATA\")".to_string(),
+                    raw_output: "LOCALAPPDATA environment variable is not set.".to_string(),
+                    probable_cause: "Couldn't find your Windows user folder (%LOCALAPPDATA%)."
+                        .to_string(),
+                    solutions: vec![
+                        "Use the Manual Install option below (download from miktex.org/download)."
+                            .to_string(),
+                        "Or switch to Built-in PDF immediately.".to_string(),
+                    ],
+                    can_retry_auto: false,
+                };
+                serialize_setup_diagnostics(&diag)
+            })?;
         let work_dir = std::env::temp_dir().join("vitae-miktex-setup");
+        let install_dir = tex_setup::miktex_install_dir(&local);
         let emit = |phase: &str, message: &str| {
             let _ = app.emit_all(
                 "tex-install-progress",
-                TexInstallProgress { phase: phase.to_string(), message: message.to_string() },
+                TexInstallProgress {
+                    phase: phase.to_string(),
+                    message: message.to_string(),
+                },
             );
         };
-        tex_setup::install_miktex(&package_set, &work_dir, &tex_setup::miktex_install_dir(&local), &emit)?;
-        latex::detect_pdflatex(true)
-            .map(|_| ())
-            .ok_or_else(|| "MiKTeX was installed but Vitae couldn't find it. Restart Vitae and try again.".to_string())
+        tex_setup::install_miktex_with_diagnostics(&package_set, &work_dir, &install_dir, &emit)
+            .map_err(|diag| serialize_setup_diagnostics(&diag))?;
+
+        let probe = latex::detect_pdflatex_detailed(true);
+        if probe.binary.is_none() {
+            let diag = verify_install_diagnostics(&probe, &install_dir);
+            return Err(serialize_setup_diagnostics(&diag));
+        }
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())
     .and_then(|r| r);
     TEX_INSTALL_RUNNING.store(false, Ordering::SeqCst);
     result
+}
+
+#[tauri::command]
+fn get_app_data_dir(app: tauri::AppHandle) -> Result<String, String> {
+    Ok(app_data_dir(&app)?.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -566,11 +725,13 @@ fn main() {
             update_document_full,
             delete_document,
             compile_latex,
+            compile_builtin_pdf,
             export_pdf,
             read_pdf_bytes,
             check_latex_installed,
             get_tex_status,
             install_miktex,
+            get_app_data_dir,
             get_tex_overview,
             remove_tex_package,
             check_update_custom,
@@ -578,6 +739,7 @@ fn main() {
             get_all_templates,
             get_template,
             create_template,
+            update_template_pdf_spec,
             delete_template,
             ai_get_settings,
             ai_validate_key,
@@ -662,5 +824,47 @@ mod tests {
     fn test_read_compiled_pdf_missing() {
         let id = uuid::Uuid::new_v4().to_string();
         assert!(read_compiled_pdf(&std::env::temp_dir(), &id).is_err());
+    }
+
+    #[test]
+    fn test_tex_status_from_probe_populates_all_fields() {
+        let probe = latex::ProbeResult {
+            binary: Some(latex::LatexBinary {
+                path: PathBuf::from(r"C:\MiKTeX\miktex\bin\x64\pdflatex.exe"),
+                is_miktex: true,
+            }),
+            binary_path: Some(r"C:\MiKTeX\miktex\bin\x64\pdflatex.exe".to_string()),
+            version_text: Some("MiKTeX-pdfTeX 4.18".to_string()),
+            xelatex_available: true,
+            probe_error: None,
+        };
+        let status = tex_status_from_probe(probe, None);
+        assert!(status.installed);
+        assert_eq!(status.kind.as_deref(), Some("miktex"));
+        assert_eq!(
+            status.binary_path.as_deref(),
+            Some(r"C:\MiKTeX\miktex\bin\x64\pdflatex.exe")
+        );
+        assert_eq!(status.version_text.as_deref(), Some("MiKTeX-pdfTeX 4.18"));
+        assert!(status.xelatex_available);
+        assert!(status.probe_error.is_none());
+    }
+
+    #[test]
+    fn test_verify_install_diagnostics_includes_probe_error() {
+        let probe = latex::ProbeResult {
+            binary: None,
+            binary_path: Some(r"C:\MiKTeX\miktex\bin\x64\pdflatex.exe".to_string()),
+            version_text: None,
+            xelatex_available: false,
+            probe_error: Some("initexmf --dump required".to_string()),
+        };
+        let diag = verify_install_diagnostics(&probe, std::path::Path::new(r"C:\MiKTeX"));
+        assert_eq!(diag.phase, "verify");
+        assert!(diag.probable_cause.contains("initexmf --dump required"));
+        assert!(diag.solutions.iter().any(|s| s.contains("initexmf --dump required")));
+        let json = serialize_setup_diagnostics(&diag);
+        let parsed: tex_setup::SetupDiagnostics = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.phase, "verify");
     }
 }

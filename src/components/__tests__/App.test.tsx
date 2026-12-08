@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import App from "../../App";
 import { invoke } from "@tauri-apps/api/tauri";
 import { getEmptyResumeData } from "../../utils/templateEngine";
+import { saveSetupState } from "../../utils/setupState";
 
 // Mock Monaco Editor for jsdom testing
 vi.mock("@monaco-editor/react", () => ({
@@ -77,6 +78,23 @@ function mockBackend(overrides: Handler = () => undefined) {
     switch (cmd) {
       case "check_latex_installed":
         return Promise.resolve(true);
+      case "get_tex_status":
+        return Promise.resolve({
+          installed: true,
+          kind: "miktex",
+          platform: "windows",
+          linux_command: null,
+          binary_path: "C:/MiKTeX/pdflatex.exe",
+          version_text: "MiKTeX 24.1",
+          xelatex_available: true,
+          probe_error: null,
+        });
+      case "compile_builtin_pdf":
+        return Promise.resolve({
+          success: true,
+          pdf_path: "C:/path/to/builtin.pdf",
+          errors: [],
+        });
       case "get_all_documents":
         return Promise.resolve(mockDocs.map((d) => ({ ...d })));
       case "get_document":
@@ -401,22 +419,216 @@ describe("App Integration Tests", { timeout: 15000 }, () => {
     expect(saved.content).toContain("Riley Chen");
   });
 
-  it("shows setup button when LaTeX is not detected", async () => {
-    mockBackend((cmd) => (cmd === "check_latex_installed" ? Promise.resolve(false) : undefined));
+  it("falls back to Built-in PDF in auto mode when LaTeX is not detected", async () => {
+    mockBackend((cmd) => {
+      if (cmd === "get_tex_status") {
+        return Promise.resolve({
+          installed: false,
+          kind: null,
+          platform: "windows",
+          linux_command: null,
+        });
+      }
+      return undefined;
+    });
     localStorage.setItem("vitae_setup_complete", "true");
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("engine-status-pill")).toHaveTextContent("Built-in PDF");
+      expect(screen.getByRole("button", { name: "Set up LaTeX" })).toBeInTheDocument();
+    });
+
+    expect(await screen.findByRole("img", { name: "Page 1 of 1" }, { timeout: 4000 })).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith(
+      "compile_builtin_pdf",
+      expect.objectContaining({ id: "doc-1" })
+    );
+    expect(screen.getByRole("button", { name: /export pdf/i })).toBeEnabled();
+    expect(screen.getByTestId("btn-ats-check")).toBeEnabled();
+  });
+
+  it("shows missing LaTeX warning in explicit latex mode when LaTeX is not installed", async () => {
+    mockBackend((cmd) => {
+      if (cmd === "get_tex_status") {
+        return Promise.resolve({
+          installed: false,
+          kind: null,
+          platform: "windows",
+          linux_command: null,
+        });
+      }
+      return undefined;
+    });
+    saveSetupState({
+      status: "deferred",
+      step: 0,
+      enginePreference: "latex",
+      lastDiagnostics: null,
+    });
 
     render(<App />);
 
     await waitFor(() => {
       expect(screen.getByText("LaTeX isn't installed")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Set up LaTeX" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Use Built-in PDF" })).toBeInTheDocument();
     });
+    expect(screen.queryByRole("dialog", { name: /vitae needs latex|install latex/i })).not.toBeInTheDocument();
+  });
+
+  it("reopens SetupGuide in Resume mode on launch when setup is in_progress", async () => {
+    mockBackend((cmd) => {
+      if (cmd === "get_tex_status") {
+        return Promise.resolve({
+          installed: false,
+          kind: null,
+          platform: "windows",
+          linux_command: null,
+        });
+      }
+      return undefined;
+    });
+    saveSetupState({
+      status: "in_progress",
+      step: 1,
+      windowsMethod: "auto",
+      enginePreference: "auto",
+      lastDiagnostics: null,
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("dialog", { name: "Install LaTeX" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue from Step 2" })).toBeInTheDocument();
+  });
+
+  it("does not block launch when setup is deferred and falls back to check_latex_installed", async () => {
+    mockBackend((cmd) => {
+      if (cmd === "get_tex_status") {
+        return Promise.reject("unknown command");
+      }
+      if (cmd === "check_latex_installed") {
+        return Promise.resolve(false);
+      }
+      return undefined;
+    });
+    saveSetupState({
+      status: "deferred",
+      step: 1,
+      enginePreference: "auto",
+      lastDiagnostics: null,
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("engine-status-pill")).toHaveTextContent("Built-in PDF");
+      expect(screen.getByRole("button", { name: "Set up LaTeX" })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("immediately triggers compile_latex when switching from Built-in PDF to LaTeX", async () => {
+    saveSetupState({
+      status: "builtin_only",
+      step: 0,
+      enginePreference: "builtin",
+      lastDiagnostics: null,
+    });
+    manualBuilds();
+
+    await renderApp();
+    expect(screen.getByTestId("engine-status-pill")).toHaveTextContent("Built-in PDF");
+
+    fireEvent.click(screen.getByTestId("btn-settings"));
+    const latexOption = await screen.findByRole("radio", { name: /LaTeX \(pdflatex\/xelatex\)/i });
+    fireEvent.click(latexOption);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("compile_latex", {
+        id: "doc-1",
+        content: mockDocs[0].content,
+      });
+    });
+    expect(screen.getByTestId("engine-status-pill")).toHaveTextContent("LaTeX");
+  });
+
+  it("shows a beginner-friendly notice for detached LaTeX source in Built-in PDF mode with one-click switch to LaTeX", async () => {
+    saveSetupState({
+      status: "builtin_only",
+      step: 0,
+      enginePreference: "builtin",
+      lastDiagnostics: null,
+    });
+    manualBuilds();
+
+    await renderApp();
+
+    // Switch to Cover Letter (hand-written LaTeX -> sourceEditedManually = true)
+    openDrawer();
+    fireEvent.click(screen.getByText("Cover Letter"));
+
+    const notice = await screen.findByTestId("builtin-detached-notice");
+    expect(notice).toHaveTextContent(/Built-in PDF renders your structured form fields/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to LaTeX" }));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("compile_latex", {
+        id: "doc-2",
+        content: mockDocs[1].content,
+      });
+    });
+    expect(screen.queryByTestId("builtin-detached-notice")).not.toBeInTheDocument();
+  });
+
+  it("enables Update preview and Ctrl+S in Built-in PDF mode when LaTeX is not installed", async () => {
+    mockBackend((cmd) => {
+      if (cmd === "get_tex_status") {
+        return Promise.resolve({
+          installed: false,
+          kind: null,
+          platform: "windows",
+          linux_command: null,
+        });
+      }
+      return undefined;
+    });
+    saveSetupState({
+      status: "builtin_only",
+      step: 0,
+      enginePreference: "builtin",
+      lastDiagnostics: null,
+    });
+    manualBuilds();
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: "Resume 2026" })).toBeInTheDocument();
+    });
+
+    const autoUpdateSwitch = screen.getByRole("switch", { name: /auto-update/i });
+    expect(autoUpdateSwitch).toBeEnabled();
+    expect(screen.getByTestId("btn-update-preview")).toBeEnabled();
+
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+
+    expect(await screen.findByRole("img", { name: "Page 1 of 1" })).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith(
+      "compile_builtin_pdf",
+      expect.objectContaining({ id: "doc-1" })
+    );
   });
 
   it("opens settings modal and allows toggling channel", async () => {
     await renderApp();
 
     fireEvent.click(screen.getByTestId("btn-settings"));
+
+    const updatesTab = await screen.findByRole("tab", { name: "Updates & Diagnostics" });
+    fireEvent.click(updatesTab);
 
     await waitFor(() => {
       expect(screen.getByText("Release channel")).toBeInTheDocument();
