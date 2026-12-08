@@ -8,7 +8,7 @@
   },
   "package": {
     "productName": "Vitae",
-    "version": "1.1.4"
+    "version": "1.2.0"
   },
   "tauri": {
     "allowlist": {
@@ -54,8 +54,8 @@
       "externalBin": [],
       "copyright": "Copyright © 2026 Jonathan Correa",
       "category": "DeveloperTool",
-      "shortDescription": "A native LaTeX editor",
-      "longDescription": "Vitae is a desktop LaTeX editor with live PDF preview, built with Tauri for native performance and offline-first capabilities.",
+      "shortDescription": "ATS-ready resume builder with Built-in PDF and LaTeX engines",
+      "longDescription": "Vitae is an offline-first desktop resume builder with a built-in PDF engine and full LaTeX support, live preview, job tailoring, and ATS checking.",
       "windows": {
         "certificateThumbprint": null,
         "digestAlgorithm": "sha256",

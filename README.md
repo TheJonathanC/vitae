@@ -2,7 +2,7 @@
 
 Build ATS-ready resumes in minutes, tailored to each job. Save your details once, then create a resume for any role: Vitae fills it in, picks the experience that fits the job, and checks that an applicant tracking system can read the result.
 
-A native, offline-first desktop app built with Tauri, React and TypeScript. Your resumes are compiled with LaTeX, so they look sharp and print cleanly.
+A native, offline-first desktop app built with Tauri, React and TypeScript. Start building and exporting crisp, ATS-ready PDFs immediately with Vitae's **Built-in PDF engine** (no LaTeX installation required), or pair it with **LaTeX (`pdflatex` / `xelatex`)** whenever you want full TeX typesetting and custom `.tex` templates.
 
 ![Vitae](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
@@ -14,9 +14,10 @@ A native, offline-first desktop app built with Tauri, React and TypeScript. Your
 - 🎯 **Tailor to a job** - Pick a role, paste a job description, or both. Vitae chooses the entries and bullets that fit best, puts the strongest skills first, and shows which of the job's key terms your resume covers, which you have but left out, and which aren't in your details.
 - 🤖 **Optional AI wording help** - Add your own Anthropic, OpenAI or Google Gemini API key, choose from the models your key can use, and Vitae suggests tighter wording. You review every change, and suggestions that add numbers or tools your original didn't mention start unticked.
 - ✅ **ATS check** - Reads your compiled PDF the way a parser does and reports on readable text, garbled characters, contact details, standard headings, dates and length.
-- 📄 **ATS-friendly templates** - Single-column layouts with extractable text. Import your own `.tex` template if you prefer.
-- 👀 **Live preview and export** - The page updates beside the form as you type. Export the PDF anywhere.
-- 🧰 **LaTeX set up for you** - One-click MiKTeX install on Windows, matching instructions on macOS and Linux, and a package manager that shows what takes up space. Imported templates just work in more cases: missing packages, fonts and languages are installed automatically, templates that need XeLaTeX are detected, and anything Vitae can't fix is explained in plain words.
+- ⚡ **Works out of the box (Built-in PDF + LaTeX)** - Render and export publication-grade PDFs immediately using Vitae's built-in Rust PDF engine with bundled Latin Modern typography—no LaTeX install required. Switch to LaTeX (`pdflatex`/`xelatex`) or **Auto** mode anytime without migrating any resume data.
+- 📄 **ATS-friendly templates & `.tex` converter** - Single-column layouts (`Modern Professional`, `Classic Academic`, `Minimalist`) with extractable Unicode text and clickable links. Import your own `.tex` template and inspect or convert its side-by-side PDF layout spec in one click.
+- 👀 **Live preview, diagnostics & export** - The page updates beside the form as you type. Build errors explain what went wrong in plain language with numbered fix steps, copyable commands, collapsible compiler logs, and one-click recovery (including switching to Built-in PDF).
+- 🧰 **Beginner-friendly, resumable setup** - On Windows, choose between guided Manual MiKTeX install, one-click Automatic install (with detailed diagnostics and automatic manual fallback if a mirror fails), or Skip straight to Built-in PDF. If you close setup mid-way, Vitae resumes where you left off—and detects separate MiKTeX installs live without restarting. Includes a package manager that shows what takes up space.
 - 🔒 **Local by default** - Everything is stored on your computer. Nothing is uploaded unless you use AI help.
 - 🔄 **Updates** - Stable and beta channels, with in-app updates on Windows.
 
@@ -29,9 +30,11 @@ A native, offline-first desktop app built with Tauri, React and TypeScript. Your
 
 ## 🛠️ Getting Vitae
 
-**Windows:** download the latest installer from the [releases page](https://github.com/TheJonathanC/vitae/releases). On first launch the setup guide offers to install LaTeX (MiKTeX) for you, for your account only, with no administrator rights.
+**Windows:** download the latest installer from the [releases page](https://github.com/TheJonathanC/vitae/releases). On first launch, the setup guide lets you start immediately with the **Built-in PDF engine** or install **LaTeX (MiKTeX)** (manually or via one-click user-mode install, no administrator rights required).
 
-**macOS and Linux:** build from source (below). The setup guide shows how to install LaTeX on your system.
+> **Windows SmartScreen notice:** Because Vitae is an independent open-source app and isn't signed with a commercial EV certificate, Windows Defender SmartScreen may show *"Windows protected your PC"* on first run. Click **More info → Run anyway** to proceed. All builds are compiled transparently via GitHub Actions from this repository, and your resume data stays 100% local on your machine.
+
+**macOS and Linux:** build from source (below). You can use the Built-in PDF engine immediately, or follow the setup guide to install LaTeX on your system.
 
 ## 🛠️ Prerequisites (building from source)
 
@@ -43,8 +46,8 @@ A native, offline-first desktop app built with Tauri, React and TypeScript. Your
 - Download from [rustup.rs](https://rustup.rs/)
 - Required for building Tauri applications
 
-### 3. LaTeX distribution
-Using the built app? Skip this: Vitae's setup guide handles it, and missing packages are installed automatically when a template needs them.
+### 3. LaTeX distribution (optional)
+Vitae's **Built-in PDF engine** works without installing LaTeX. If you also want full LaTeX compilation (`pdflatex` / `xelatex`), Vitae's setup guide handles it on Windows and missing packages install automatically when a template needs them.
 
 Installing it yourself instead? Choose one for your operating system:
 
@@ -164,26 +167,24 @@ Changing a saved entry doesn't change resumes you already created: each resume g
 ### Editing
 Fill in the form, or switch to **LaTeX source** at the top of the editor. Editing the source by hand pauses the form so later form changes can't overwrite your edits; **Replace source with form** discards the manual edits and returns to the form.
 
-### Previewing
-The preview updates a moment after you stop typing. If a build fails, the bar under the preview says so; **See errors** lists what went wrong, with line numbers that are also marked in the LaTeX source. Turn off **Auto-update** to build only when you click **Update preview**.
+### Previewing & compiler diagnostics
+The preview updates a moment after you stop typing. If a build fails, the bar under the preview says so; **See errors** opens plain-language error cards with numbered fix steps, copyable CLI commands, collapsible compiler log excerpts, and quick actions (*Open LaTeX source*, *Clean rebuild*, *Open LaTeX setup*, or *Switch to Built-in PDF*). Turn off **Auto-update** in Settings to build only when you click **Update preview**.
 
 ### ATS check
-Click **ATS check** under the preview. Vitae extracts the text from your compiled PDF and checks that it can be read, has no garbled characters, includes an email and phone number, starts with your name, uses standard headings (Experience, Education, Skills), shows dates and isn't too long. It also checks the LaTeX for layouts parsers struggle with: columns, images, icon fonts and tables. Different systems behave differently, so treat the result as a strong hint rather than a guarantee.
+Click **ATS check** under the preview (works with both the Built-in PDF and LaTeX engines). Vitae extracts the text from your compiled PDF and checks that it can be read, has no garbled characters, includes an email and phone number, starts with your name, uses standard headings (Experience, Education, Skills), shows dates and isn't too long. When using LaTeX, it also checks the source for layouts parsers struggle with: columns, images, icon fonts and tables. Different systems behave differently, so treat the result as a strong hint rather than a guarantee.
 
 ### Changing the look
-Click the template name at the top (for example **Modern Professional**) to switch templates or import your own `.tex` file. Your content stays the same.
+Click the template name at the top (for example **Modern Professional**) to switch templates or import your own `.tex` file. Your content stays the same. Imported `.tex` templates are automatically converted to a side-by-side PDF layout spec so they work in Built-in PDF mode too, and **Convert / Compare PDF layout** lets you inspect warnings or re-convert anytime.
 
 ### Exporting
-Click **Export PDF** in the bar under the preview and choose where to save it.
+Click **Export PDF** (`Ctrl+E`) in the bar under the preview and choose where to save it.
 
-### AI help (optional)
-Open **Settings → AI assistant**, paste an Anthropic (`sk-ant-…`), OpenAI (`sk-…`) or Google Gemini (`AIza…`) API key and choose **Check key**. Vitae asks the provider which models your key can use and recommends a balanced one. Pick a model and save. You can change the model or remove the key at any time.
-
-### LaTeX packages
-Open **Settings → Manage LaTeX packages** to see how much space your LaTeX installation uses and how much each package takes. Remove packages you don't need; a template that needs one will usually install it again.
-
-### Settings
-**Settings** also switches between the Stable and Beta release channels and checks for updates.
+### Settings & shortcuts
+Open **Settings** (`Ctrl+,`) to switch across four dedicated tabs:
+- **PDF Engine & Editor** — choose **Auto**, **Built-in PDF (No LaTeX)**, or **LaTeX (`pdflatex`/`xelatex`)**, toggle Auto-update preview, and view keyboard shortcuts (`Ctrl+S` save, `Ctrl+E` export PDF, `Ctrl+,` settings).
+- **LaTeX & Packages** — inspect the detected `pdflatex`/`xelatex` path and version, **Re-detect LaTeX** live without restarting, open/resume the Setup Guide, and manage installed LaTeX packages and disk space.
+- **AI Assistant** — optionally add an Anthropic (`sk-ant-…`), OpenAI (`sk-…`) or Google Gemini (`AIza…`) API key, click **Check key**, and pick a model. Remove the key at any time.
+- **Updates & Diagnostics** — switch between Stable and Beta release channels, check for updates, inspect your data folder, and copy diagnostics for troubleshooting.
 
 ## 🔒 Privacy and security
 
@@ -200,7 +201,7 @@ Open **Settings → Manage LaTeX packages** to see how much space your LaTeX ins
 
 Vitae has a GitHub Actions pipeline (`.github/workflows/ci-cd.yml`) and in-app release channels. The rules are written down in [RELEASING.md](RELEASING.md).
 
-- **Stable (default).** A stable tag such as `v1.1.4` publishes `latest.json`. New installs follow this channel.
+- **Stable (default).** A stable tag such as `v1.2.0` publishes `latest.json`. New installs follow this channel.
 - **Beta (opt-in).** Every merge to `main` is tested and published as a pre-release of the next patch version, with the rolling `latest-beta.json` manifest.
 - **Safety checks.** Betas always sort above the latest stable release, stable versions only move forward, tags are never reused, and every installer's signature is verified against the app's public key before it's published.
 - **Platforms.** The pipeline builds and auto-updates **Windows** installers. On macOS and Linux, build from source; the in-app update check links to the releases page.
@@ -218,32 +219,40 @@ GitHub Actions are pinned to commit SHAs, workflow permissions are read-only exc
 vitae/
 ├── src/                          # React frontend
 │   ├── components/
-│   │   ├── DetailsManager.tsx    # My details: personal info, library, profiles
-│   │   ├── NewDocumentDialog.tsx # New resume, tailoring and AI review
-│   │   ├── AtsCheck.tsx          # ATS check dialog
-│   │   ├── AiSettings.tsx        # API key and model
-│   │   ├── PackageManager.tsx    # LaTeX package sizes and removal
-│   │   ├── SetupGuide.tsx        # LaTeX setup, one-click on Windows
-│   │   ├── ResumeForm.tsx        # The resume form
-│   │   └── PDFViewer.tsx         # PDF preview
-│   ├── hooks/useDetails.ts       # Loads and saves details, library, profiles
+│   │   ├── DetailsManager.tsx          # My details: personal info, library, profiles
+│   │   ├── NewDocumentDialog.tsx       # New resume, tailoring and AI review
+│   │   ├── AtsCheck.tsx                # ATS check dialog
+│   │   ├── BuildDetails.tsx            # Plain-language compiler errors & fix steps
+│   │   ├── SettingsModal.tsx           # 4-tab Settings (Engine, LaTeX, AI, Updates)
+│   │   ├── AiSettings.tsx              # API key and model
+│   │   ├── PackageManager.tsx          # LaTeX package sizes and removal
+│   │   ├── SetupGuide.tsx              # Resumable setup (Built-in PDF / Manual / Auto MiKTeX)
+│   │   ├── TemplateManager.tsx         # Built-in & imported templates
+│   │   ├── TemplateConverterModal.tsx  # Side-by-side .tex to PDF spec inspector
+│   │   ├── ResumeForm.tsx              # The resume form
+│   │   └── PDFViewer.tsx               # PDF preview
+│   ├── hooks/useDetails.ts             # Loads and saves details, library, profiles
 │   ├── utils/
-│   │   ├── library.ts            # Profiles to resumes, ordering, import
-│   │   ├── targeting.ts          # Keyword extraction and job tailoring
-│   │   ├── rolePresets.ts        # Role keyword sets
-│   │   ├── ats.ts                # ATS checks
-│   │   ├── aiReview.ts           # Reviewing AI suggestions
-│   │   └── templateEngine.ts     # Rendering resume data into LaTeX
+│   │   ├── library.ts                  # Profiles to resumes, ordering, import
+│   │   ├── targeting.ts                # Keyword extraction and job tailoring
+│   │   ├── rolePresets.ts              # Role keyword sets
+│   │   ├── ats.ts                      # ATS checks
+│   │   ├── aiReview.ts                 # Reviewing AI suggestions
+│   │   ├── latexToPdfSpec.ts           # .tex to PdfTemplateSpec converter
+│   │   ├── setupState.ts               # Resumable onboarding state persistence
+│   │   └── templateEngine.ts           # Rendering resume data into LaTeX
 │   └── App.tsx
-├── src-tauri/                    # Rust backend
+├── src-tauri/                          # Rust backend
 │   ├── src/
-│   │   ├── main.rs               # Tauri application & commands
-│   │   ├── db.rs                 # SQLite: documents, templates, details, profiles
-│   │   ├── latex.rs              # Sandboxed pdflatex runner, package installs, log parsing
-│   │   ├── tex_setup.rs          # MiKTeX install and package management
-│   │   └── ai.rs                 # AI providers, models and saved key
-│   ├── templates/                # Built-in resume templates
-│   ├── installer/                # Windows installer theme and artwork generator
+│   │   ├── main.rs                     # Tauri application & commands
+│   │   ├── db.rs                       # SQLite: documents, templates, details, profiles
+│   │   ├── pdf_engine.rs               # Built-in Rust PDF engine (krilla + Latin Modern OTF)
+│   │   ├── latex.rs                    # Sandboxed pdflatex/xelatex runner, live Windows detection, diagnostics
+│   │   ├── tex_setup.rs                # MiKTeX install, mirror fallbacks, diagnostics & packages
+│   │   └── ai.rs                       # AI providers, models and saved key
+│   ├── fonts/                          # Bundled GUST Latin Modern OTF fonts
+│   ├── templates/                      # Built-in .tex and side-by-side .pdfspec.json templates
+│   ├── installer/                      # Windows installer theme and artwork generator
 │   └── tauri.conf.json
 ├── scripts/release.mjs           # Release versioning and update-manifest rules
 └── .github/workflows/ci-cd.yml   # Test, build and publish
@@ -258,9 +267,10 @@ vitae/
 
 ### Backend
 - **Tauri** (Rust) - desktop application framework
+- **krilla** & **ttf-parser** - built-in Rust PDF engine with bundled Latin Modern OTF fonts
 - **SQLite** (rusqlite) - embedded database
 - **reqwest** - AI provider requests
-- **pdflatex** - LaTeX compilation
+- **pdflatex / xelatex** - optional LaTeX compilation
 
 ## 💾 Data storage
 
@@ -276,7 +286,7 @@ It contains:
 
 ## 🎯 Roadmap
 
-Done: saved details and profiles, role and job tailoring, ATS check, ATS-friendly templates, optional AI wording help, one-click LaTeX setup, package management.
+Done: built-in non-LaTeX PDF engine with Latin Modern typography, dual-engine mode & `.tex` layout converter, resumable beginner-friendly setup, rich compiler diagnostics, 4-tab Settings, saved details and profiles, role and job tailoring, ATS check, ATS-friendly templates, optional AI wording help, one-click & manual LaTeX setup, package management.
 
 Ideas:
 - [ ] Re-tailor an existing resume to a new job
@@ -309,6 +319,7 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 - [Monaco Editor](https://microsoft.github.io/monaco-editor/) - Code editor
 - [pdf.js](https://mozilla.github.io/pdf.js/) - PDF rendering and text extraction
 - [MiKTeX](https://miktex.org/) / [TeX Live](https://www.tug.org/texlive/) - LaTeX distributions
+- [GUST Latin Modern Fonts](https://www.gust.org.pl/projects/e-foundry/latin-modern) - Bundled OpenType typography for the built-in PDF engine
 
 ## 📧 Contact
 
