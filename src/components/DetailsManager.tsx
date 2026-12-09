@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useDialog } from "../hooks/useDialog";
 import { useDetails } from "../hooks/useDetails";
-import { defaultProfileSpec } from "../utils/library";
+import { buildResumeData, defaultProfileSpec } from "../utils/library";
 import {
-  Document,
   Library,
   LibraryCertificationItem,
   LibraryCustomItem,
@@ -19,11 +18,11 @@ import {
   ResumeData,
   ResumePersonalInfo,
 } from "../types";
-import { normalizeResumeData } from "../utils/templateEngine";
 import { IconX } from "./Icons";
 
 interface DetailsManagerProps {
-  documents: Document[];
+  currentDocumentTitle?: string;
+  onApplyToResume?: (data: ResumeData) => void;
   onClose: () => void;
 }
 
@@ -637,22 +636,63 @@ function ProfilesTab({
   variations,
   onSave,
   onDelete,
+  onLoadProfile,
+  editRequest,
+  onClearEditRequest,
 }: {
   profiles: Profile[];
   library: Library;
   variations: PersonalVariation[];
   onSave: (id: string | null, name: string, spec: ProfileSpec) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  onLoadProfile?: (profile: Profile) => void;
+  editRequest?: { mode: "new"; variationId?: string } | { mode: "edit"; profileId: string } | null;
+  onClearEditRequest?: () => void;
 }) {
   const [editing, setEditing] = useState<{ id: string | null; name: string; spec: ProfileSpec } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [expandedItem, setExpandedItem] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
-  const startNew = () => {
+  const startNew = (variationId?: string) => {
     setExpandedItem({});
-    setEditing({ id: null, name: "", spec: defaultProfileSpec(library) });
+    const baseSpec = defaultProfileSpec(library);
+    setEditing({
+      id: null,
+      name: "",
+      spec: variationId ? { ...baseSpec, personalVariationId: variationId } : baseSpec,
+    });
   };
+
+  useEffect(() => {
+    if (!editRequest) return;
+    if (editRequest.mode === "new") {
+      startNew(editRequest.variationId);
+    } else {
+      const found = profiles.find((p) => p.id === editRequest.profileId);
+      if (found) {
+        setExpandedItem({});
+        setEditing({
+          id: found.id,
+          name: found.name,
+          spec: {
+            personalVariationId: found.personalVariationId,
+            headline: found.headline,
+            summary: found.summary,
+            experienceIds: found.experienceIds,
+            projectIds: found.projectIds,
+            educationIds: found.educationIds,
+            skillIds: found.skillIds,
+            certificationIds: found.certificationIds ?? [],
+            customIds: found.customIds ?? [],
+            bulletPicks: found.bulletPicks,
+            skillPicks: found.skillPicks,
+          },
+        });
+      }
+    }
+    onClearEditRequest?.();
+  }, [editRequest]);
 
   const toggle = (key: IdListKey, id: string) =>
     setEditing((e) => {
@@ -873,7 +913,7 @@ function ProfilesTab({
         <p className="muted">
           A profile is a saved resume preset for a specific kind of job (like Backend or Frontend). It remembers which contact details, headline, summary, entries, and bullets to include.
         </p>
-        <button type="button" className="btn btn-primary btn-small" onClick={startNew}>
+        <button type="button" className="btn btn-primary btn-small" onClick={() => startNew()}>
           New profile
         </button>
       </div>
@@ -895,6 +935,16 @@ function ProfilesTab({
                 <span className="item-meta">{meta}</span>
               </div>
               <div className="item-actions">
+                {onLoadProfile && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-small"
+                    onClick={() => onLoadProfile(p)}
+                    aria-label={`Load ${p.name} into resume`}
+                  >
+                    Load into resume
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-small"
@@ -961,31 +1011,50 @@ function ProfilesTab({
   );
 }
 
-function DetailsManager({ documents, onClose }: DetailsManagerProps) {
+function DetailsManager({ currentDocumentTitle, onApplyToResume, onClose }: DetailsManagerProps) {
   const details = useDetails();
   const [tab, setTab] = useState<Tab>("personal");
-  const [importId, setImportId] = useState("");
-  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [selectedSource, setSelectedSource] = useState<string>("all");
+  const [profileEditRequest, setProfileEditRequest] = useState<
+    { mode: "new"; variationId?: string } | { mode: "edit"; profileId: string } | null
+  >(null);
   const dialogRef = useDialog<HTMLDivElement>(onClose);
 
-  const importable = useMemo(() => documents.filter((d) => d.resume_data), [documents]);
   const isEmpty =
     !details.person.name && Object.values(details.library).every((items) => items.length === 0);
 
-  const runImport = async () => {
-    const doc = documents.find((d) => d.id === importId);
-    if (!doc?.resume_data) return;
-    try {
-      const data: ResumeData = normalizeResumeData(JSON.parse(doc.resume_data));
-      const added = await details.importFromResume(data);
-      setImportMessage(
-        added === 0
-          ? "Everything in that resume was already saved."
-          : `Saved ${added} ${added === 1 ? "entry" : "entries"} from that resume.`
-      );
-    } catch (err) {
-      setImportMessage(`That resume couldn't be imported: ${err}`);
+  const selectedProfile = details.profiles.find((p) => p.id === selectedSource) ?? null;
+
+  const loadIntoResume = (sourceValue: string) => {
+    if (!onApplyToResume) return;
+    let spec: ProfileSpec;
+    if (sourceValue === "all") {
+      spec = defaultProfileSpec(details.library);
+    } else if (sourceValue.startsWith("var:")) {
+      spec = {
+        ...defaultProfileSpec(details.library),
+        personalVariationId: sourceValue.slice(4),
+      };
+    } else {
+      const profile = details.profiles.find((p) => p.id === sourceValue);
+      if (!profile) return;
+      spec = {
+        personalVariationId: profile.personalVariationId,
+        headline: profile.headline,
+        summary: profile.summary,
+        experienceIds: profile.experienceIds,
+        projectIds: profile.projectIds,
+        educationIds: profile.educationIds,
+        skillIds: profile.skillIds,
+        certificationIds: profile.certificationIds ?? [],
+        customIds: profile.customIds ?? [],
+        bulletPicks: profile.bulletPicks,
+        skillPicks: profile.skillPicks,
+      };
     }
+    const built = buildResumeData(details.personStore, details.library, spec);
+    onApplyToResume(built);
+    onClose();
   };
 
   return (
@@ -1013,29 +1082,75 @@ function DetailsManager({ documents, onClose }: DetailsManagerProps) {
           )}
           {isEmpty && !details.loading && (
             <p className="muted">
-              Enter your details once and every new resume can start filled in. Already have a resume here? Import it below.
+              Enter your details once and reuse them across resumes. Create profiles to save different variations for different jobs.
             </p>
           )}
-          {importable.length > 0 && (
-            <div className="import-row">
-              <label htmlFor="import-resume">Import from a resume</label>
-              <select id="import-resume" value={importId} onChange={(e) => setImportId(e.target.value)}>
-                <option value="">Choose a resume…</option>
-                {importable.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.title}
+          {!isEmpty && !details.loading && (
+            <div className="profile-bar">
+              <label htmlFor="details-profile-select">Profile</label>
+              <select
+                id="details-profile-select"
+                value={selectedSource}
+                onChange={(e) => setSelectedSource(e.target.value)}
+              >
+                <option value="all">All saved details</option>
+                {details.personStore.variations.map((v) => (
+                  <option key={`var-${v.id}`} value={`var:${v.id}`}>
+                    All saved details — {v.label}
+                  </option>
+                ))}
+                {details.profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
                   </option>
                 ))}
               </select>
-              <button type="button" className="btn btn-small" onClick={runImport} disabled={!importId}>
-                Import
-              </button>
+              <div className="profile-bar-actions">
+                {selectedProfile ? (
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() => {
+                      setTab("profiles");
+                      setProfileEditRequest({ mode: "edit", profileId: selectedProfile.id });
+                    }}
+                  >
+                    Edit profile
+                  </button>
+                ) : (
+                  tab !== "profiles" && (
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      onClick={() => {
+                        setTab("profiles");
+                        setProfileEditRequest({
+                          mode: "new",
+                          variationId: selectedSource.startsWith("var:") ? selectedSource.slice(4) : undefined,
+                        });
+                      }}
+                    >
+                      New profile
+                    </button>
+                  )
+                )}
+                {onApplyToResume && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-small"
+                    onClick={() => loadIntoResume(selectedSource)}
+                    title={
+                      currentDocumentTitle
+                        ? `Load this profile into "${currentDocumentTitle}"`
+                        : "Load this profile into the current resume"
+                    }
+                    data-testid="btn-load-profile"
+                  >
+                    Load into resume
+                  </button>
+                )}
+              </div>
             </div>
-          )}
-          {importMessage && (
-            <p className="update-status" role="status">
-              {importMessage}
-            </p>
           )}
 
           <div className="tab-bar" role="tablist" aria-label="My details sections">
@@ -1071,6 +1186,9 @@ function DetailsManager({ documents, onClose }: DetailsManagerProps) {
               variations={details.personStore.variations}
               onSave={details.saveProfile}
               onDelete={details.deleteProfile}
+              onLoadProfile={onApplyToResume ? (p) => loadIntoResume(p.id) : undefined}
+              editRequest={profileEditRequest}
+              onClearEditRequest={() => setProfileEditRequest(null)}
             />
           ) : (
             <ItemsTab

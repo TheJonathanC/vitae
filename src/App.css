@@ -674,14 +674,22 @@ h3 .tag {
 
 .section-nav {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px 4px;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.section-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .section-nav button {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   gap: 6px;
   height: 30px;
   padding: 0 8px;
@@ -2380,21 +2388,33 @@ h3 .tag {
   gap: 6px;
 }
 
-.import-row {
+.profile-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  background-color: var(--chrome);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
 }
 
-.import-row label {
+.profile-bar label {
   font-size: var(--text-sm);
+  font-weight: 500;
   color: var(--ink-2);
 }
 
-.import-row select {
-  min-width: 0;
+.profile-bar select {
+  min-width: 180px;
   flex: 1;
+}
+
+.profile-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 /* ATS check */

@@ -421,6 +421,17 @@ function App() {
     );
   };
 
+  const handleApplyProfileToResume = (built: ResumeData) => {
+    if (!currentDocument) return;
+    handleResumeDataChange({
+      ...built,
+      sectionOrder: resumeData.sectionOrder,
+      customVariables: resumeData.customVariables,
+      customLists: resumeData.customLists,
+    });
+    setNotice("Loaded profile into this resume.");
+  };
+
   const handleRegenerateFromForm = () => {
     if (
       !confirm(
@@ -1085,7 +1096,13 @@ function App() {
           onClose={() => setShowAts(false)}
         />
       )}
-      {showMyDetails && <DetailsManager documents={documents} onClose={() => setShowMyDetails(false)} />}
+      {showMyDetails && (
+        <DetailsManager
+          currentDocumentTitle={currentDocument?.title}
+          onApplyToResume={currentDocument && !isSourceDetached ? handleApplyProfileToResume : undefined}
+          onClose={() => setShowMyDetails(false)}
+        />
+      )}
       {showTailor && currentDocument && (
         <TailorModal
           currentData={resumeData}
@@ -1138,18 +1155,30 @@ function App() {
         </div>
 
         {currentDocument && (
-          <button
-            type="button"
-            className="template-picker"
-            onClick={() => setShowTemplateModal(true)}
-            data-testid="btn-open-templates"
-            title="Change template"
-          >
-            <IconPalette size={15} />
-            <span className="visually-hidden">Template: </span>
-            <span className="template-picker-name">{templateLabel}</span>
-            <IconChevronDown size={14} />
-          </button>
+          <>
+            <button
+              type="button"
+              className="template-picker"
+              onClick={() => setShowTemplateModal(true)}
+              data-testid="btn-open-templates"
+              title="Change template"
+            >
+              <IconPalette size={15} />
+              <span className="visually-hidden">Template: </span>
+              <span className="template-picker-name">{templateLabel}</span>
+              <IconChevronDown size={14} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-small"
+              disabled={isSourceDetached}
+              onClick={() => setShowTailor(true)}
+              data-testid="btn-open-tailor"
+              title="Load a profile or tailor this resume from your saved details"
+            >
+              Tailor
+            </button>
+          </>
         )}
 
         <div className="header-end">
@@ -1257,7 +1286,6 @@ function App() {
                     locked={isSourceDetached}
                     onRegenerateFromForm={handleRegenerateFromForm}
                     onOpenSource={() => setEditorMode("code")}
-                    onOpenTailor={() => setShowTailor(true)}
                     toolbarEnd={modeSwitch}
                   />
                 ) : (

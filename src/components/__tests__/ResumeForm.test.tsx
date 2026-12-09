@@ -404,14 +404,7 @@ describe("ResumeForm component", () => {
     });
   });
 
-  describe("saving details from the end of the form and tailoring", () => {
-    it("calls onOpenTailor when the Tailor button is clicked", () => {
-      const onOpenTailor = vi.fn();
-      render(<ResumeForm data={initialData} onChange={vi.fn()} onOpenTailor={onOpenTailor} />);
-      fireEvent.click(screen.getByTestId("btn-open-tailor"));
-      expect(onOpenTailor).toHaveBeenCalledTimes(1);
-    });
-
+  describe("saving details from the end of the form", () => {
     it("saves details in one click, saves as a profile, and supports personal variations via More options", async () => {
       let savedPerson: string | null = JSON.stringify({ name: "Taylor Swift" });
       const savedItems: any[] = [];

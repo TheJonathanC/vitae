@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import DetailsManager from "../DetailsManager";
 import { invoke } from "@tauri-apps/api/tauri";
-import { Document, LibraryRow, ProfileRow } from "../../types";
+import { LibraryRow, ProfileRow, ResumeData } from "../../types";
 
 vi.mock("@tauri-apps/api/tauri", () => ({ invoke: vi.fn() }));
 
@@ -57,9 +57,18 @@ const exp = (id: string, role: string, company: string): LibraryRow => ({
   updated_at: "",
 });
 
-async function open(store: Store, documents: Document[] = []) {
+async function open(
+  store: Store,
+  opts?: { currentDocumentTitle?: string; onApplyToResume?: (data: ResumeData) => void }
+) {
   mockBackend(store);
-  render(<DetailsManager documents={documents} onClose={vi.fn()} />);
+  render(
+    <DetailsManager
+      currentDocumentTitle={opts?.currentDocumentTitle}
+      onApplyToResume={opts?.onApplyToResume}
+      onClose={vi.fn()}
+    />
+  );
   await screen.findByRole("tab", { name: "Personal" });
   await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
 }
@@ -136,27 +145,44 @@ describe("DetailsManager", () => {
     expect(saved.experienceIds).toEqual(["e1"]);
   });
 
-  it("imports entries from an existing resume without duplicating", async () => {
-    const store: Store = { person: null, rows: [exp("e1", "Engineer", "Acme")], profiles: [] };
-    const resume = {
-      personal: { name: "Jane Doe", email: "j@x.com" },
-      experience: [
-        { id: "a", role: "Engineer", company: "Acme", startDate: "2022", bullets: [] },
-        { id: "b", role: "Intern", company: "Beta", startDate: "2020", bullets: ["t"] },
+  it("lets you pick a profile or variation in the top bar and load it into the open resume", async () => {
+    const store: Store = {
+      person: JSON.stringify({
+        name: "Jane Doe",
+        title: "Software Engineer",
+        variations: [{ id: "pv-1", label: "Remote", location: "Remote" }],
+      }),
+      rows: [exp("e1", "Engineer", "Acme"), exp("e2", "Intern", "Beta")],
+      profiles: [
+        {
+          id: "p1",
+          name: "Backend",
+          data: JSON.stringify({
+            personalVariationId: "pv-1",
+            headline: "Backend Engineer",
+            summary: "",
+            experienceIds: ["e1"],
+            projectIds: [],
+            educationIds: [],
+            skillIds: [],
+          }),
+          created_at: "",
+          updated_at: "",
+        },
       ],
-      education: [],
-      projects: [],
-      skills: [],
     };
-    const doc: Document = { id: "d1", title: "Old resume", content: "", resume_data: JSON.stringify(resume), created_at: "", updated_at: "" };
-    await open(store, [doc]);
-    fireEvent.change(screen.getByLabelText("Import from a resume"), { target: { value: "d1" } });
-    fireEvent.click(screen.getByText("Import"));
-    expect(await screen.findByText("Saved 1 entry from that resume.")).toBeInTheDocument();
-    expect(store.rows).toHaveLength(2);
-    expect(JSON.parse(store.person!).name).toBe("Jane Doe");
-    fireEvent.click(screen.getByText("Import"));
-    expect(await screen.findByText("Everything in that resume was already saved.")).toBeInTheDocument();
+    const onApply = vi.fn();
+    await open(store, { currentDocumentTitle: "My Resume", onApplyToResume: onApply });
+
+    fireEvent.change(screen.getByLabelText("Profile"), { target: { value: "p1" } });
+    fireEvent.click(screen.getByTestId("btn-load-profile"));
+
+    expect(onApply).toHaveBeenCalledTimes(1);
+    const loaded = onApply.mock.calls[0][0];
+    expect(loaded.personal.title).toBe("Backend Engineer");
+    expect(loaded.personal.location).toBe("Remote");
+    expect(loaded.experience).toHaveLength(1);
+    expect(loaded.experience[0].company).toBe("Acme");
   });
 
   it("shows backend errors instead of failing silently", async () => {

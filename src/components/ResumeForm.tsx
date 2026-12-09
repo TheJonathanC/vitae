@@ -32,7 +32,6 @@ interface ResumeFormProps {
   locked?: boolean;
   onRegenerateFromForm?: () => void;
   onOpenSource?: () => void;
-  onOpenTailor?: () => void;
   /** Controls shown at the end of the section bar (e.g. the Form/LaTeX switch). */
   toolbarEnd?: React.ReactNode;
 }
@@ -469,7 +468,6 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
   locked = false,
   onRegenerateFromForm,
   onOpenSource,
-  onOpenTailor,
   toolbarEnd,
 }) => {
   const formId = useId();
@@ -1021,23 +1019,7 @@ export const ResumeForm: React.FC<ResumeFormProps> = ({
           </button>
         ))}
       </nav>
-        {(onOpenTailor || toolbarEnd) && (
-          <div className="pane-bar-end">
-            {onOpenTailor && (
-              <button
-                type="button"
-                className="btn btn-small"
-                disabled={locked}
-                onClick={onOpenTailor}
-                title="Tailor this resume manually from your saved details"
-                data-testid="btn-open-tailor"
-              >
-                Tailor
-              </button>
-            )}
-            {toolbarEnd}
-          </div>
-        )}
+        {toolbarEnd && <div className="pane-bar-end">{toolbarEnd}</div>}
       </div>
 
       <div className="resume-form" ref={scrollRef} data-testid="resume-form">
