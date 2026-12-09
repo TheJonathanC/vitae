@@ -286,15 +286,15 @@ describe("SettingsModal component", () => {
 
     const mockReleases = [
       {
-        tag_name: "v1.2.0-beta.9",
+        tag_name: "v99.0.0-beta.1",
         published_at: "2026-09-23T00:00:00Z",
         body: "New features",
         prerelease: true,
         assets: [
           {
-            name: "Vitae_1.2.0-beta.9_x64-setup.exe",
+            name: "Vitae_99.0.0-beta.1_x64-setup.exe",
             browser_download_url:
-              "https://github.com/TheJonathanC/vitae/releases/download/v1.2.0-beta.9/Vitae_1.2.0-beta.9_x64-setup.exe",
+              "https://github.com/TheJonathanC/vitae/releases/download/v99.0.0-beta.1/Vitae_99.0.0-beta.1_x64-setup.exe",
           },
         ],
       },
@@ -321,9 +321,9 @@ describe("SettingsModal component", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Version v1.2.0-beta.9 is available to download/i)
+        screen.getByText(/Version v99.0.0-beta.1 is available to download/i)
       ).toBeInTheDocument();
-      expect(screen.getByText("Download v1.2.0-beta.9")).toBeInTheDocument();
+      expect(screen.getByText("Download v99.0.0-beta.1")).toBeInTheDocument();
     });
 
     vi.unstubAllGlobals();

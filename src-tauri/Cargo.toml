@@ -1,6 +1,6 @@
 [package]
 name = "vitae"
-version = "1.2.0"
+version = "1.2.1"
 description = "An offline-first ATS-ready resume builder with Built-in PDF and LaTeX engines"
 authors = ["Jonathan Correa"]
 license = "MIT"
