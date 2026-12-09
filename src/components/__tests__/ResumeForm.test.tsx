@@ -412,7 +412,7 @@ describe("ResumeForm component", () => {
       expect(onOpenTailor).toHaveBeenCalledTimes(1);
     });
 
-    it("saves personal variation, library entries, and a profile from the end of the form", async () => {
+    it("saves details in one click, saves as a profile, and supports personal variations via More options", async () => {
       let savedPerson: string | null = JSON.stringify({ name: "Taylor Swift" });
       const savedItems: any[] = [];
       const savedProfiles: any[] = [];
@@ -427,7 +427,9 @@ describe("ResumeForm component", () => {
         if (cmd === "list_library_items") return savedItems;
         if (cmd === "save_library_item") {
           const row = { id: args.id ?? `item-${++counter}`, kind: args.kind, data: args.data, created_at: "", updated_at: "" };
-          savedItems.push(row);
+          const idx = savedItems.findIndex((i) => i.id === row.id);
+          if (idx >= 0) savedItems[idx] = row;
+          else savedItems.push(row);
           return row;
         }
         if (cmd === "list_profiles") return savedProfiles;
@@ -439,22 +441,29 @@ describe("ResumeForm component", () => {
       });
 
       render(<ResumeForm data={initialData} onChange={vi.fn()} />);
-      fireEvent.click(screen.getByTestId("btn-open-save-details"));
-      expect(await screen.findByTestId("save-details-expanded")).toBeInTheDocument();
 
+      // 1-click quick save
+      fireEvent.click(screen.getByTestId("btn-quick-save-details"));
+      expect(await screen.findByText(/Saved your personal details/)).toBeInTheDocument();
+      expect(savedItems.length).toBeGreaterThanOrEqual(4);
+
+      // Save as profile
+      fireEvent.click(screen.getByTestId("btn-open-save-profile"));
+      expect(await screen.findByTestId("save-as-profile-panel")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Profile name"), { target: { value: "Lead Engineer" } });
+      fireEvent.click(screen.getByTestId("btn-confirm-save-profile"));
+      expect(await screen.findByText(/Saved profile "Lead Engineer"/)).toBeInTheDocument();
+      expect(savedProfiles[0].name).toBe("Lead Engineer");
+      expect(JSON.parse(savedProfiles[0].data).experienceIds.length).toBe(2);
+
+      // More options -> save as personal variation
+      fireEvent.click(screen.getByTestId("btn-open-save-options"));
+      expect(await screen.findByTestId("save-details-options")).toBeInTheDocument();
       fireEvent.change(screen.getByLabelText("Personal details"), { target: { value: "new_variation" } });
       fireEvent.change(screen.getByLabelText("Variation name"), { target: { value: "Touring" } });
-      fireEvent.change(screen.getByLabelText("Profile configuration"), { target: { value: "new" } });
-      fireEvent.change(screen.getByLabelText("Profile name"), { target: { value: "Lead Engineer" } });
-      fireEvent.click(screen.getByTestId("btn-confirm-save-details"));
-
+      fireEvent.click(screen.getByTestId("btn-confirm-save-options"));
       expect(await screen.findByText(/Saved variation "Touring"/)).toBeInTheDocument();
       expect(JSON.parse(savedPerson!).variations[0].label).toBe("Touring");
-      expect(savedItems.length).toBeGreaterThanOrEqual(4);
-      expect(savedProfiles[0].name).toBe("Lead Engineer");
-      const profSpec = JSON.parse(savedProfiles[0].data);
-      expect(profSpec.personalVariationId).toBeTruthy();
-      expect(profSpec.experienceIds.length).toBe(2);
     });
   });
 });

@@ -871,7 +871,7 @@ function ProfilesTab({
     <div className="details-pane">
       <div className="details-pane-head">
         <p className="muted">
-          A profile is a saved configuration for a kind of job, with its own personal variation, headline, summary, and chosen entries or bullets.
+          A profile is a saved resume preset for a specific kind of job (like Backend or Frontend). It remembers which contact details, headline, summary, entries, and bullets to include.
         </p>
         <button type="button" className="btn btn-primary btn-small" onClick={startNew}>
           New profile

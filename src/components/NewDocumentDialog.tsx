@@ -33,6 +33,7 @@ interface NewDocumentDialogProps {
 
 const BLANK = "blank";
 const EVERYTHING = "everything";
+const VAR_PREFIX = "var:";
 const MAX_JOB_TEXT = 20000;
 
 const KEYWORD_GROUPS: { status: KeywordStatus["status"]; label: string; hint: string }[] = [
@@ -58,7 +59,6 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
   const [role, setRole] = useState("");
   const [jobText, setJobText] = useState("");
   const [headline, setHeadline] = useState("");
-  const [personalVariationId, setPersonalVariationId] = useState<string>("");
   const [manualMode, setManualMode] = useState(false);
   const [manualSpec, setManualSpec] = useState<ProfileSpec | null>(null);
   const deferredJobText = useDeferredValue(jobText);
@@ -79,8 +79,13 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
   // Until the user picks, start from their first profile, else everything they've saved.
   const selected = source ?? (details.profiles[0]?.id ?? (hasDetails ? EVERYTHING : BLANK));
 
+  const selectedVariationId = selected.startsWith(VAR_PREFIX) ? selected.slice(VAR_PREFIX.length) : undefined;
   const profile = details.profiles.find((p) => p.id === selected);
-  const baseSpec = useMemo(() => profile ?? defaultProfileSpec(details.library), [profile, details.library]);
+  const baseSpec = useMemo<ProfileSpec>(() => {
+    if (profile) return profile;
+    const spec = defaultProfileSpec(details.library);
+    return selectedVariationId ? { ...spec, personalVariationId: selectedVariationId } : spec;
+  }, [profile, details.library, selectedVariationId]);
   const preset = findRolePreset(role);
   const canTarget = selected !== BLANK;
   const wantsTarget = canTarget && (role !== "" || deferredJobText.trim() !== "");
@@ -97,17 +102,8 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
 
   const effectiveManualSpec: ProfileSpec = useMemo(() => {
     if (manualSpec) return manualSpec;
-    if (plan) {
-      return {
-        ...plan.spec,
-        personalVariationId: personalVariationId || baseSpec.personalVariationId,
-      };
-    }
-    return {
-      ...baseSpec,
-      personalVariationId: personalVariationId || baseSpec.personalVariationId,
-    };
-  }, [manualSpec, plan, baseSpec, personalVariationId]);
+    return plan ? plan.spec : baseSpec;
+  }, [manualSpec, plan, baseSpec]);
 
   const activePreview = useMemo(() => {
     if (keywords.length === 0) return null;
@@ -130,20 +126,12 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
   }, [keywords, manualMode, details.library, effectiveManualSpec, plan]);
 
   const enterManualMode = () => {
-    setManualSpec(
-      plan
-        ? { ...plan.spec, personalVariationId: personalVariationId || baseSpec.personalVariationId }
-        : { ...baseSpec, personalVariationId: personalVariationId || baseSpec.personalVariationId }
-    );
+    setManualSpec(plan ? { ...plan.spec } : { ...baseSpec });
     setManualMode(true);
   };
 
   const resetManualFromAuto = () => {
-    if (plan) {
-      setManualSpec({ ...plan.spec, personalVariationId: personalVariationId || baseSpec.personalVariationId });
-    } else {
-      setManualSpec({ ...baseSpec, personalVariationId: personalVariationId || baseSpec.personalVariationId });
-    }
+    setManualSpec(plan ? { ...plan.spec } : { ...baseSpec });
   };
 
   const build = (): ResumeData => {
@@ -156,14 +144,10 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
       });
     }
     if (plan) {
-      const planWithVar = personalVariationId
-        ? { ...plan, spec: { ...plan.spec, personalVariationId } }
-        : plan;
-      return applyTargetPlan(details.personStore, details.library, planWithVar, chosenHeadline);
+      return applyTargetPlan(details.personStore, details.library, plan, chosenHeadline);
     }
     return buildResumeData(details.personStore, details.library, {
       ...baseSpec,
-      personalVariationId: personalVariationId || baseSpec.personalVariationId,
       headline: headline.trim() || baseSpec.headline,
     });
   };
@@ -263,11 +247,16 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
                   onChange={(e) => {
                     setSource(e.target.value);
                     setManualSpec(null);
-                    setPersonalVariationId("");
                   }}
                 >
                   <option value={BLANK}>A blank resume</option>
                   {hasDetails && <option value={EVERYTHING}>Everything I've saved</option>}
+                  {hasDetails &&
+                    details.personStore.variations.map((v) => (
+                      <option key={v.id} value={`${VAR_PREFIX}${v.id}`}>
+                        Everything I've saved ({v.label})
+                      </option>
+                    ))}
                   {details.profiles.map((p) => (
                     <option key={p.id} value={p.id}>
                       Profile: {p.name}
@@ -283,24 +272,6 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
                   </p>
                 )}
               </div>
-
-              {canTarget && details.personStore.variations.length > 0 && !manualMode && (
-                <div className="field">
-                  <label htmlFor="new-document-variation">Personal details</label>
-                  <select
-                    id="new-document-variation"
-                    value={personalVariationId || profile?.personalVariationId || ""}
-                    onChange={(e) => setPersonalVariationId(e.target.value)}
-                  >
-                    <option value="">Base personal details</option>
-                    {details.personStore.variations.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
 
               <details className="target-section" open={wantsTarget || manualMode || undefined}>
                 <summary>Tailor to a job (optional)</summary>

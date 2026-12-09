@@ -341,4 +341,22 @@ describe("NewDocumentDialog", () => {
       expect.objectContaining({ title: "Certifications", bullets: ["AWS SA — AWS (2025)"] }),
     ]);
   });
+
+  it("folds personal variations into the single Start from selector without a duplicate dropdown", async () => {
+    backend(
+      {
+        name: "Jane Doe",
+        email: "jane@base.com",
+        variations: [{ id: "pv-1", label: "Remote", email: "jane@remote.com" }],
+      },
+      [experienceRow]
+    );
+    const { onCreate } = renderDialog();
+    await waitFor(() => expect(screen.getByLabelText("Start from")).toHaveValue("everything"));
+    expect(screen.queryByLabelText("Personal details")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Start from"), { target: { value: "var:pv-1" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Remote Resume" } });
+    fireEvent.click(screen.getByText("Create resume"));
+    expect(onCreate.mock.calls[0][0].resumeData.personal.email).toBe("jane@remote.com");
+  });
 });
