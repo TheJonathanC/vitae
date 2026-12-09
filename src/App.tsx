@@ -9,6 +9,7 @@ import ResumeForm from "./components/ResumeForm";
 import TemplateManager from "./components/TemplateManager";
 import NewDocumentDialog, { NewResumeOptions } from "./components/NewDocumentDialog";
 import DetailsManager from "./components/DetailsManager";
+import TailorModal from "./components/TailorModal";
 import AtsCheck from "./components/AtsCheck";
 import ErrorBoundary from "./components/ErrorBoundary";
 import BuildDetails from "./components/BuildDetails";
@@ -147,6 +148,7 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabId>("engine");
   const [showMyDetails, setShowMyDetails] = useState(false);
+  const [showTailor, setShowTailor] = useState(false);
   const [showAts, setShowAts] = useState(false);
   const [updateChannel, setUpdateChannel] = useState<string>(getStoredChannel);
 
@@ -1084,6 +1086,17 @@ function App() {
         />
       )}
       {showMyDetails && <DetailsManager documents={documents} onClose={() => setShowMyDetails(false)} />}
+      {showTailor && currentDocument && (
+        <TailorModal
+          currentData={resumeData}
+          onApply={handleResumeDataChange}
+          onClose={() => setShowTailor(false)}
+          onOpenDetails={() => {
+            setShowTailor(false);
+            setShowMyDetails(true);
+          }}
+        />
+      )}
       {showSetup && (
         <SetupGuide
           initialState={setupState}
@@ -1244,6 +1257,7 @@ function App() {
                     locked={isSourceDetached}
                     onRegenerateFromForm={handleRegenerateFromForm}
                     onOpenSource={() => setEditorMode("code")}
+                    onOpenTailor={() => setShowTailor(true)}
                     toolbarEnd={modeSwitch}
                   />
                 ) : (

@@ -3020,3 +3020,174 @@ h3 .tag {
   color: var(--warning);
   background-color: var(--warning-soft);
 }
+
+/* Profiles, personal variations, manual tailoring, and save-details card */
+.details-divider {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 8px 0;
+}
+
+.profile-item-block {
+  display: grid;
+  gap: 6px;
+}
+
+.profile-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.profile-subchoices {
+  display: grid;
+  gap: 4px;
+  padding-left: 22px;
+  border-left: 2px solid var(--rule);
+  margin-bottom: 4px;
+}
+
+.profile-skill-chips,
+.tailor-skill-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 0 4px 22px;
+}
+
+.check-subrow {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.check-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  background-color: var(--chrome);
+}
+
+.check-chip.chip-hit {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.tailor-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.manual-tailor {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.manual-tailor-personal {
+  display: grid;
+  gap: 8px;
+}
+
+.tailor-top-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.tailor-toolbar-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.tailor-item {
+  display: grid;
+  gap: 4px;
+  padding: 6px 0;
+}
+
+.tailor-item + .tailor-item {
+  border-top: 1px solid var(--rule);
+}
+
+.tailor-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tailor-item-context {
+  margin: 0;
+  padding-left: 22px;
+  font-size: var(--text-xs);
+}
+
+.tailor-bullets {
+  display: grid;
+  gap: 4px;
+  padding-left: 22px;
+  margin-top: 4px;
+}
+
+.tailor-bullets-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-xs);
+}
+
+.tailor-hits {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tag-hit {
+  margin: 0;
+  color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.save-profile-inline {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  background-color: var(--chrome);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.save-profile-inline label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.save-profile-inline-row {
+  display: flex;
+  gap: 8px;
+}
+
+.save-profile-inline-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.save-details-card {
+  margin-top: 16px;
+  background-color: var(--chrome);
+}
+
+.save-details-expanded {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}

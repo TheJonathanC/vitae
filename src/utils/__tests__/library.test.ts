@@ -9,8 +9,12 @@ import {
   parseItem,
   parseLibrary,
   parsePerson,
+  parsePersonStore,
   parseProfile,
+  planResumeSave,
+  resolvePersonal,
   serializeItem,
+  serializePersonStore,
   sortByRecency,
 } from "../library";
 import { LibraryRow, ResumeData } from "../../types";
@@ -158,5 +162,71 @@ describe("newEntriesFromResume", () => {
       "experience:intern|beta|2020",
       "project:vitae",
     ]);
+  });
+});
+
+describe("personal variations, certifications, base education, and planResumeSave", () => {
+  it("round-trips personal store and resolves variation overrides over base", () => {
+    const base = parsePerson(JSON.stringify({ name: "Jane Doe", email: "jane@base.com", location: "Austin, TX" }));
+    const json = serializePersonStore(base, [
+      { id: "pv-1", label: "Remote EU", email: "jane@eu.com", location: "Remote", title: "Staff Engineer" },
+    ]);
+    const store = parsePersonStore(json);
+    expect(store.base.name).toBe("Jane Doe");
+    expect(store.variations).toHaveLength(1);
+    const resolved = resolvePersonal(store.base, store.variations, "pv-1", { summary: "Profile summary" });
+    expect(resolved).toMatchObject({
+      name: "Jane Doe",
+      email: "jane@eu.com",
+      location: "Remote",
+      title: "Staff Engineer",
+      summary: "Profile summary",
+    });
+  });
+
+  it("builds certifications, custom items, base education details, and bullet/skill picks", () => {
+    const lib = parseLibrary([
+      row("e1", "experience", { role: "Eng", company: "Co", bullets: ["One", "Two", "Three"], tags: "backend" }),
+      row("s1", "skill", { category: "Langs", skills: "Rust, Go, Python" }),
+      row("edu1", "education", { degree: "B.S. CS", institution: "U", gpa: "3.9", honors: "Cum Laude", coursework: "OS" }),
+      row("cert1", "certification", { name: "AWS SA", issuer: "Amazon", date: "2025", credentialId: "123" }),
+      row("cust1", "custom", { sectionTitle: "Awards", title: "Hackathon Winner", date: "2024", bullets: ["1st place"] }),
+    ]);
+    const spec = {
+      ...defaultProfileSpec(lib),
+      bulletPicks: { e1: [0, 2] },
+      skillPicks: { s1: ["Rust", "Python"] },
+    };
+    const data = buildResumeData(parsePerson(JSON.stringify({ name: "Jane" })), lib, spec);
+    expect(data.experience[0].bullets).toEqual(["One", "Three"]);
+    expect(data.skills[0].skills).toBe("Rust, Python");
+    expect(data.education[0].details).toContain("GPA: 3.9");
+    expect(data.education[0].details).toContain("Cum Laude");
+    expect(data.customSections).toHaveLength(2);
+    expect(data.customSections![0].title).toBe("Certifications");
+    expect(data.customSections![0].bullets![0]).toContain("AWS SA — Amazon (2025)");
+    expect(data.customSections![1].title).toBe("Awards");
+  });
+
+  it("plans resume save with both new and matching library entries", () => {
+    const lib = parseLibrary([
+      row("e1", "experience", { role: "Engineer", company: "Acme", startDate: "2022", tags: "keep-my-tag", bullets: ["Old"] }),
+    ]);
+    const resume: ResumeData = {
+      ...getEmptyResumeData(),
+      experience: [
+        { id: "x", role: "Engineer", company: "Acme", startDate: "2022", bullets: ["Updated bullet"] },
+      ],
+      customSections: [
+        { id: "c", title: "Certifications", content: "", bullets: ["CKA — CNCF (2025)"] },
+      ],
+    };
+    const plan = planResumeSave(resume, lib);
+    expect(plan.toUpdate).toHaveLength(1);
+    expect(plan.toUpdate[0].id).toBe("e1");
+    expect((plan.toUpdate[0].item as any).tags).toBe("keep-my-tag");
+    expect((plan.toUpdate[0].item as any).bullets).toEqual(["Updated bullet"]);
+    expect(plan.toCreate).toHaveLength(1);
+    expect(plan.toCreate[0].kind).toBe("certification");
   });
 });

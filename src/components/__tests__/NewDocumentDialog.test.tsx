@@ -292,4 +292,53 @@ describe("NewDocumentDialog", () => {
     renderDialog();
     expect(screen.getByText("Create resume")).toBeDisabled();
   });
+
+  it("supports manual tailoring of entries, bullets, skills, certifications, and personal variations", async () => {
+    const richRows = [
+      {
+        id: "e1",
+        kind: "experience",
+        data: JSON.stringify({
+          role: "Backend Engineer",
+          company: "Acme",
+          technologies: "Python, AWS",
+          bullets: ["Built Python APIs", "Organized team lunch"],
+        }),
+        created_at: "",
+        updated_at: "",
+      },
+      {
+        id: "c1",
+        kind: "certification",
+        data: JSON.stringify({ name: "AWS SA", issuer: "AWS", date: "2025" }),
+        created_at: "",
+        updated_at: "",
+      },
+    ];
+    backend(
+      {
+        name: "Jane Doe",
+        email: "jane@base.com",
+        variations: [{ id: "pv-1", label: "Remote", email: "jane@remote.com", location: "Remote" }],
+      },
+      richRows
+    );
+    const { onCreate } = renderDialog();
+    await waitFor(() => expect(screen.getByLabelText("Start from")).toHaveValue("everything"));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Manual Tailored" } });
+    fireEvent.click(screen.getByText("Customize manually"));
+
+    expect(await screen.findByTestId("manual-tailor-panel")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Personal details variation"), { target: { value: "pv-1" } });
+    // Uncheck the second bullet
+    fireEvent.click(screen.getByLabelText("Organized team lunch"));
+    fireEvent.click(screen.getByText("Create resume"));
+
+    const data = onCreate.mock.calls[0][0].resumeData;
+    expect(data.personal).toMatchObject({ name: "Jane Doe", email: "jane@remote.com", location: "Remote" });
+    expect(data.experience[0].bullets).toEqual(["Built Python APIs"]);
+    expect(data.customSections).toEqual([
+      expect.objectContaining({ title: "Certifications", bullets: ["AWS SA — AWS (2025)"] }),
+    ]);
+  });
 });

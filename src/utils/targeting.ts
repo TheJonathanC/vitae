@@ -1,13 +1,16 @@
 import {
   Library,
+  LibraryCertificationItem,
+  LibraryCustomItem,
+  LibraryEducationItem,
+  LibraryExperienceItem,
+  LibraryProjectItem,
+  PersonStore,
   ProfileSpec,
   ResumeData,
-  ResumeExperienceItem,
   ResumePersonalInfo,
-  ResumeProjectItem,
-  ResumeSkillItem,
 } from "../types";
-import { buildResumeData } from "./library";
+import { buildResumeData, composeEducationDetails } from "./library";
 import { RolePreset } from "./rolePresets";
 
 // ---------------------------------------------------------------------------
@@ -195,8 +198,16 @@ const scoreText = (text: string, keywords: Keyword[]): number => {
   return score;
 };
 
-const experienceText = (item: ResumeExperienceItem) => `${item.role} ${item.company}`;
-const projectText = (item: ResumeProjectItem) => `${item.name} ${item.technologies ?? ""}`;
+const experienceText = (item: LibraryExperienceItem) =>
+  [item.role, item.company, item.technologies, item.tags, item.notes].filter(Boolean).join(" ");
+const projectText = (item: LibraryProjectItem) =>
+  [item.name, item.role, item.technologies, item.tags, item.notes].filter(Boolean).join(" ");
+const educationText = (item: LibraryEducationItem) =>
+  [item.degree, item.institution, composeEducationDetails(item), item.tags].filter(Boolean).join(" ");
+const certificationText = (item: LibraryCertificationItem) =>
+  [item.name, item.issuer, item.skills, item.notes].filter(Boolean).join(" ");
+const customItemText = (item: LibraryCustomItem) =>
+  [item.sectionTitle, item.title, item.subtitle, item.description, item.tags, ...item.bullets].filter(Boolean).join(" ");
 
 export interface TargetOptions {
   maxExperiences?: number;
@@ -245,8 +256,12 @@ export function buildTargetPlan(library: Library, base: ProfileSpec, keywords: K
   const allowed = <T extends { id: string }>(items: T[], ids: string[]) => items.filter((i) => ids.includes(i.id));
   const experiences = allowed(library.experience, base.experienceIds);
   const projects = allowed(library.project, base.projectIds);
-  const education = allowed(library.education, base.educationIds);
+  const baseEducationIds = library.education.filter((e) => e.isBase !== false).map((e) => e.id);
+  const effectiveEduIds = Array.from(new Set([...base.educationIds, ...baseEducationIds]));
+  const education = allowed(library.education, effectiveEduIds);
   const skills = allowed(library.skill, base.skillIds);
+  const certifications = allowed(library.certification ?? [], base.certificationIds ?? (library.certification ?? []).map((c) => c.id));
+  const customItems = allowed(library.custom ?? [], base.customIds ?? (library.custom ?? []).map((c) => c.id));
 
   // Experiences: the most recent role always stays; the rest compete on relevance.
   const rankedExperiences = experiences.map((item, position) => {
@@ -289,27 +304,72 @@ export function buildTargetPlan(library: Library, base: ProfileSpec, keywords: K
     })
     .sort((a, b) => b.matches - a.matches || a.position - b.position);
 
+  const keptCertifications = certifications.filter((c) => {
+    if (keywords.length === 0) return true;
+    const score = scoreText(certificationText(c), keywords);
+    return score > 0 || certifications.length <= 2;
+  });
+
+  const keptCustom = customItems.filter((c) => {
+    if (keywords.length === 0) return true;
+    return scoreText(customItemText(c), keywords) > 0;
+  });
+
   const spec: ProfileSpec = {
+    personalVariationId: base.personalVariationId,
     headline: base.headline,
     summary: base.summary,
     experienceIds: keptExperiences.map((e) => e.item.id),
     projectIds: keptProjects.sort((a, b) => a.position - b.position).map((p) => p.item.id),
     educationIds: education.map((e) => e.id),
     skillIds: rankedSkills.map((s) => s.group.id),
+    certificationIds: (keptCertifications.length > 0 ? keptCertifications : certifications.slice(0, 2)).map((c) => c.id),
+    customIds: keptCustom.map((c) => c.id),
+    bulletPicks,
+    skillPicks: skillOrder,
   };
 
-  // What the finished resume says, versus everything the user has saved.
+  const { keywords: statuses, coverage } = evaluateSelection(library, spec, keywords);
+  return { keywords: statuses, spec, bulletPicks, skillOrder, coverage };
+}
+
+/** Evaluates how well a specific `ProfileSpec` (including manual bullet/skill picks) covers `keywords`. */
+export function evaluateSelection(
+  library: Library,
+  spec: ProfileSpec,
+  keywords: Keyword[]
+): { keywords: KeywordStatus[]; coverage: number } {
+  const byId = <T extends { id: string }>(items: T[], ids: string[]) =>
+    ids.map((id) => items.find((i) => i.id === id)).filter((i): i is T => i !== undefined);
+
+  const chosenExp = byId(library.experience, spec.experienceIds);
+  const chosenProj = byId(library.project, spec.projectIds);
+  const chosenEdu = byId(library.education, spec.educationIds);
+  const chosenSkills = byId(library.skill, spec.skillIds);
+  const chosenCerts = byId(library.certification ?? [], spec.certificationIds ?? []);
+  const chosenCustom = byId(library.custom ?? [], spec.customIds ?? []);
+
+  const pickedBullets = (id: string, bullets: string[]) => {
+    const indices = spec.bulletPicks?.[id];
+    return indices ? indices.filter((i) => i >= 0 && i < bullets.length).map((i) => bullets[i]) : bullets;
+  };
+
   const chosenText = [
-    ...keptExperiences.flatMap(({ item }) => [experienceText(item), ...bulletPicks[item.id].map((i) => item.bullets[i])]),
-    ...keptProjects.flatMap(({ item }) => [projectText(item), ...bulletPicks[item.id].map((i) => item.bullets[i])]),
-    ...rankedSkills.map(({ group }) => skillOrder[group.id].join(", ")),
-    ...education.map((e) => `${e.degree} ${e.institution} ${e.details ?? ""}`),
+    ...chosenExp.flatMap((item) => [experienceText(item), ...pickedBullets(item.id, item.bullets)]),
+    ...chosenProj.flatMap((item) => [projectText(item), ...pickedBullets(item.id, item.bullets)]),
+    ...chosenSkills.map((group) => (spec.skillPicks?.[group.id] ?? group.skills.split(",").map((s) => s.trim())).join(", ")),
+    ...chosenEdu.map(educationText),
+    ...chosenCerts.map(certificationText),
+    ...chosenCustom.map(customItemText),
   ].join("\n");
+
   const libraryText = [
     ...library.experience.flatMap((i) => [experienceText(i), ...i.bullets]),
     ...library.project.flatMap((i) => [projectText(i), ...i.bullets]),
     ...library.skill.map((s) => s.skills),
-    ...library.education.map((e) => `${e.degree} ${e.details ?? ""}`),
+    ...library.education.map(educationText),
+    ...(library.certification ?? []).map(certificationText),
+    ...(library.custom ?? []).map(customItemText),
   ].join("\n");
 
   const statuses: KeywordStatus[] = keywords.map((k) => ({
@@ -318,26 +378,20 @@ export function buildTargetPlan(library: Library, base: ProfileSpec, keywords: K
   }));
   const total = keywords.reduce((sum, k) => sum + k.weight, 0);
   const covered = statuses.filter((k) => k.status === "used").reduce((sum, k) => sum + k.weight, 0);
-
-  return { keywords: statuses, spec, bulletPicks, skillOrder, coverage: total === 0 ? 0 : Math.round((covered / total) * 100) };
+  return { keywords: statuses, coverage: total === 0 ? 0 : Math.round((covered / total) * 100) };
 }
 
 /** The resume data for a plan: copies of the chosen entries with only the kept bullets. */
-export function applyTargetPlan(person: ResumePersonalInfo, library: Library, plan: TargetPlan, headline?: string): ResumeData {
-  const trimmed: Library = {
-    experience: library.experience.map((item) => ({
-      ...item,
-      bullets: (plan.bulletPicks[item.id] ?? item.bullets.map((_, i) => i)).map((i) => item.bullets[i]),
-    })),
-    project: library.project.map((item) => ({
-      ...item,
-      bullets: (plan.bulletPicks[item.id] ?? item.bullets.map((_, i) => i)).map((i) => item.bullets[i]),
-    })),
-    education: library.education,
-    skill: library.skill.map((group): ResumeSkillItem => ({
-      ...group,
-      skills: (plan.skillOrder[group.id] ?? group.skills.split(",").map((s) => s.trim())).join(", "),
-    })),
-  };
-  return buildResumeData(person, trimmed, { ...plan.spec, headline: headline ?? plan.spec.headline });
+export function applyTargetPlan(
+  person: ResumePersonalInfo | PersonStore,
+  library: Library,
+  plan: TargetPlan,
+  headline?: string
+): ResumeData {
+  return buildResumeData(person, library, {
+    ...plan.spec,
+    headline: headline ?? plan.spec.headline,
+    bulletPicks: plan.bulletPicks,
+    skillPicks: plan.skillOrder,
+  });
 }

@@ -1,11 +1,19 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useDialog } from "../hooks/useDialog";
 import { useDetails } from "../hooks/useDetails";
 import { defaultProfileSpec } from "../utils/library";
 import {
   Document,
   Library,
+  LibraryCertificationItem,
+  LibraryCustomItem,
+  LibraryEducationItem,
+  LibraryExperienceItem,
   LibraryKind,
+  LibraryProjectItem,
+  LibrarySkillItem,
+  PersonalVariation,
+  PersonStore,
   Profile,
   ProfileSpec,
   ResumeData,
@@ -27,15 +35,18 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "project", label: "Projects" },
   { id: "education", label: "Education" },
   { id: "skill", label: "Skills" },
+  { id: "certification", label: "Certifications" },
+  { id: "custom", label: "Additional" },
   { id: "profiles", label: "Profiles" },
 ];
 
 interface FieldConfig {
   key: string;
   label: string;
-  type: "text" | "area" | "lines";
+  type: "text" | "area" | "lines" | "checkbox";
   placeholder?: string;
   hint?: string;
+  defaultBool?: boolean;
 }
 
 const PERSONAL_FIELDS: FieldConfig[] = [
@@ -47,7 +58,21 @@ const PERSONAL_FIELDS: FieldConfig[] = [
   { key: "website", label: "Website", type: "text" },
   { key: "linkedin", label: "LinkedIn", type: "text", placeholder: "linkedin.com/in/you" },
   { key: "github", label: "GitHub", type: "text", placeholder: "github.com/you" },
-  { key: "summary", label: "Default summary", type: "area", hint: "Profiles can replace this with their own." },
+  { key: "summary", label: "Default summary", type: "area", hint: "Profiles and variations can replace this with their own." },
+];
+
+const VARIATION_FIELDS: FieldConfig[] = [
+  { key: "label", label: "Variation name", type: "text", placeholder: "Remote / Freelance" },
+  { key: "name", label: "Full name override", type: "text", placeholder: "Leave blank to use base" },
+  { key: "title", label: "Headline", type: "text", placeholder: "Principal Consultant" },
+  { key: "email", label: "Email", type: "text", placeholder: "Leave blank to use base" },
+  { key: "phone", label: "Phone", type: "text", placeholder: "Leave blank to use base" },
+  { key: "location", label: "Location", type: "text", placeholder: "Remote (US / EU)" },
+  { key: "website", label: "Website", type: "text", placeholder: "Leave blank to use base" },
+  { key: "linkedin", label: "LinkedIn", type: "text", placeholder: "Leave blank to use base" },
+  { key: "github", label: "GitHub", type: "text", placeholder: "Leave blank to use base" },
+  { key: "summary", label: "Summary", type: "area", placeholder: "Tailored summary for this variation" },
+  { key: "notes", label: "Notes", type: "area", hint: "Private reminder for when to use this variation." },
 ];
 
 const ITEM_FIELDS: Record<LibraryKind, { singular: string; fields: FieldConfig[]; required: string[] }> = {
@@ -57,10 +82,14 @@ const ITEM_FIELDS: Record<LibraryKind, { singular: string; fields: FieldConfig[]
     fields: [
       { key: "role", label: "Job title", type: "text" },
       { key: "company", label: "Company", type: "text" },
+      { key: "employmentType", label: "Employment type", type: "text", placeholder: "Full-time, Contract, Internship" },
       { key: "location", label: "Location", type: "text" },
       { key: "startDate", label: "Start", type: "text", placeholder: "Jan 2022" },
       { key: "endDate", label: "End", type: "text", placeholder: "Present" },
+      { key: "technologies", label: "Technologies & tools", type: "text", placeholder: "Rust, PostgreSQL, AWS, Docker", hint: "Used when matching and tailoring to jobs." },
+      { key: "tags", label: "Role & domain tags", type: "text", placeholder: "backend, payments, leadership", hint: "Keywords to help tailor this role to job descriptions." },
       { key: "bullets", label: "What you did", type: "lines", hint: "One achievement per line. Add as many as you like; profiles and job targets pick the best ones." },
+      { key: "notes", label: "Detailed context & notes", type: "area", hint: "Extra background, metrics, or stories kept for tailoring reference." },
     ],
   },
   project: {
@@ -68,9 +97,14 @@ const ITEM_FIELDS: Record<LibraryKind, { singular: string; fields: FieldConfig[]
     required: ["name"],
     fields: [
       { key: "name", label: "Project name", type: "text" },
+      { key: "role", label: "Your role", type: "text", placeholder: "Creator, Lead Developer" },
       { key: "technologies", label: "Technologies", type: "text", placeholder: "React, Rust, SQLite" },
       { key: "link", label: "Link", type: "text" },
+      { key: "startDate", label: "Start", type: "text" },
+      { key: "endDate", label: "End", type: "text" },
+      { key: "tags", label: "Tags & keywords", type: "text", placeholder: "open source, cli, distributed" },
       { key: "bullets", label: "What it does", type: "lines", hint: "One point per line." },
+      { key: "notes", label: "Detailed notes", type: "area", hint: "Extra architecture or metric details for tailoring." },
     ],
   },
   education: {
@@ -82,7 +116,12 @@ const ITEM_FIELDS: Record<LibraryKind, { singular: string; fields: FieldConfig[]
       { key: "location", label: "Location", type: "text" },
       { key: "startDate", label: "Start", type: "text" },
       { key: "endDate", label: "End", type: "text" },
-      { key: "details", label: "Details", type: "area", hint: "Honors, GPA, relevant coursework." },
+      { key: "gpa", label: "GPA", type: "text", placeholder: "3.9/4.0" },
+      { key: "honors", label: "Honors", type: "text", placeholder: "Magna Cum Laude, Dean's List" },
+      { key: "coursework", label: "Relevant coursework", type: "text", placeholder: "Distributed Systems, Databases, Algorithms" },
+      { key: "details", label: "Details", type: "area", hint: "Additional honors, thesis, or notes." },
+      { key: "tags", label: "Tags", type: "text", placeholder: "cs, research, ml" },
+      { key: "isBase", label: "Base education (include on all jobs by default)", type: "checkbox", defaultBool: true },
     ],
   },
   skill: {
@@ -91,18 +130,53 @@ const ITEM_FIELDS: Record<LibraryKind, { singular: string; fields: FieldConfig[]
     fields: [
       { key: "category", label: "Group", type: "text", placeholder: "Languages" },
       { key: "skills", label: "Skills", type: "text", placeholder: "TypeScript, Go, SQL", hint: "Separate with commas." },
+      { key: "tags", label: "Role tags", type: "text", placeholder: "backend, cloud, ml" },
+      { key: "notes", label: "Notes", type: "area", hint: "Proficiency or years of experience for reference." },
+    ],
+  },
+  certification: {
+    singular: "certification",
+    required: ["name"],
+    fields: [
+      { key: "name", label: "Certification name", type: "text", placeholder: "AWS Certified Solutions Architect" },
+      { key: "issuer", label: "Issuing organization", type: "text", placeholder: "Amazon Web Services" },
+      { key: "date", label: "Issue date", type: "text", placeholder: "Mar 2025" },
+      { key: "expiryDate", label: "Expiry date", type: "text", placeholder: "Mar 2028" },
+      { key: "credentialId", label: "Credential ID", type: "text" },
+      { key: "link", label: "Credential URL", type: "text" },
+      { key: "skills", label: "Related skills & keywords", type: "text", placeholder: "aws, cloud architecture, iam" },
+      { key: "notes", label: "Notes", type: "area" },
+    ],
+  },
+  custom: {
+    singular: "additional entry",
+    required: ["sectionTitle", "title"],
+    fields: [
+      { key: "sectionTitle", label: "Section title", type: "text", placeholder: "Awards, Publications, Languages" },
+      { key: "title", label: "Title", type: "text", placeholder: "Best Paper Award" },
+      { key: "subtitle", label: "Organization / venue", type: "text" },
+      { key: "date", label: "Date", type: "text", placeholder: "2024" },
+      { key: "description", label: "Summary", type: "text" },
+      { key: "bullets", label: "Bullet points", type: "lines", hint: "Optional details, one per line." },
+      { key: "tags", label: "Tags", type: "text", placeholder: "research, leadership" },
     ],
   },
 };
 
-type Draft = Record<string, string>;
+type Draft = Record<string, string | boolean>;
 
 function toDraft(fields: FieldConfig[], item: object): Draft {
   const record = item as Record<string, unknown>;
   const draft: Draft = {};
   for (const f of fields) {
     const value = record[f.key];
-    draft[f.key] = f.type === "lines" ? (Array.isArray(value) ? value.join("\n") : "") : typeof value === "string" ? value : "";
+    if (f.type === "checkbox") {
+      draft[f.key] = typeof value === "boolean" ? value : (f.defaultBool ?? false);
+    } else if (f.type === "lines") {
+      draft[f.key] = Array.isArray(value) ? value.join("\n") : "";
+    } else {
+      draft[f.key] = typeof value === "string" ? value : "";
+    }
   }
   return draft;
 }
@@ -110,42 +184,116 @@ function toDraft(fields: FieldConfig[], item: object): Draft {
 function fromDraft(fields: FieldConfig[], draft: Draft): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of fields) {
-    out[f.key] =
-      f.type === "lines"
-        ? draft[f.key].split("\n").map((l) => l.trim()).filter(Boolean)
-        : draft[f.key].trim();
+    const val = draft[f.key];
+    if (f.type === "checkbox") {
+      out[f.key] = Boolean(val);
+    } else if (f.type === "lines") {
+      out[f.key] = String(val ?? "")
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+    } else {
+      out[f.key] = String(val ?? "").trim();
+    }
   }
   return out;
 }
 
-function summarize(kind: LibraryKind, item: Record<string, unknown>): { title: string; meta: string } {
+function summarize(kind: LibraryKind, item: Record<string, unknown>): { title: string; meta: string; badge?: string } {
   const text = (k: string) => (typeof item[k] === "string" ? (item[k] as string) : "");
   const bullets = Array.isArray(item.bullets) ? item.bullets.length : 0;
   const dates = [text("startDate"), text("endDate")].filter(Boolean).join(" – ");
   switch (kind) {
-    case "experience":
-      return { title: [text("role"), text("company")].filter(Boolean).join(" · ") || "Untitled", meta: [dates, `${bullets} points`].filter(Boolean).join(" · ") };
-    case "project":
-      return { title: text("name") || "Untitled", meta: [text("technologies"), `${bullets} points`].filter(Boolean).join(" · ") };
-    case "education":
-      return { title: [text("degree"), text("institution")].filter(Boolean).join(" · ") || "Untitled", meta: dates };
-    case "skill":
-      return { title: text("category") || "Untitled", meta: text("skills") };
+    case "experience": {
+      const exp = item as unknown as LibraryExperienceItem;
+      return {
+        title: [exp.role, exp.company].filter(Boolean).join(" · ") || "Untitled",
+        meta: [dates, `${bullets} points`, exp.technologies].filter(Boolean).join(" · "),
+      };
+    }
+    case "project": {
+      const proj = item as unknown as LibraryProjectItem;
+      return {
+        title: proj.name || "Untitled",
+        meta: [proj.technologies, `${bullets} points`].filter(Boolean).join(" · "),
+      };
+    }
+    case "education": {
+      const edu = item as unknown as LibraryEducationItem;
+      return {
+        title: [edu.degree, edu.institution].filter(Boolean).join(" · ") || "Untitled",
+        meta: [dates, edu.gpa ? `GPA ${edu.gpa}` : ""].filter(Boolean).join(" · "),
+        badge: edu.isBase !== false ? "Base" : undefined,
+      };
+    }
+    case "skill": {
+      const sk = item as unknown as LibrarySkillItem;
+      return { title: sk.category || "Untitled", meta: sk.skills };
+    }
+    case "certification": {
+      const cert = item as unknown as LibraryCertificationItem;
+      return {
+        title: [cert.name, cert.issuer].filter(Boolean).join(" · ") || "Untitled",
+        meta: [cert.date, cert.credentialId ? `ID: ${cert.credentialId}` : "", cert.skills].filter(Boolean).join(" · "),
+      };
+    }
+    case "custom": {
+      const c = item as unknown as LibraryCustomItem;
+      return {
+        title: [c.sectionTitle, c.title].filter(Boolean).join(": ") || "Untitled",
+        meta: [c.subtitle, c.date, bullets > 0 ? `${bullets} points` : ""].filter(Boolean).join(" · "),
+      };
+    }
   }
 }
 
-function FieldInputs({ fields, draft, onChange, idPrefix }: { fields: FieldConfig[]; draft: Draft; onChange: (key: string, value: string) => void; idPrefix: string }) {
+function FieldInputs({
+  fields,
+  draft,
+  onChange,
+  idPrefix,
+}: {
+  fields: FieldConfig[];
+  draft: Draft;
+  onChange: (key: string, value: string | boolean) => void;
+  idPrefix: string;
+}) {
   return (
     <>
       {fields.map((f) => {
         const id = `${idPrefix}-${f.key}`;
+        if (f.type === "checkbox") {
+          return (
+            <label className="check-row" key={f.key} htmlFor={id}>
+              <input
+                id={id}
+                type="checkbox"
+                checked={Boolean(draft[f.key])}
+                onChange={(e) => onChange(f.key, e.target.checked)}
+              />
+              <span>{f.label}</span>
+            </label>
+          );
+        }
         return (
           <div className="field" key={f.key}>
             <label htmlFor={id}>{f.label}</label>
             {f.type === "text" ? (
-              <input id={id} type="text" value={draft[f.key]} placeholder={f.placeholder} onChange={(e) => onChange(f.key, e.target.value)} />
+              <input
+                id={id}
+                type="text"
+                value={String(draft[f.key] ?? "")}
+                placeholder={f.placeholder}
+                onChange={(e) => onChange(f.key, e.target.value)}
+              />
             ) : (
-              <textarea id={id} rows={f.type === "lines" ? 6 : 3} value={draft[f.key]} placeholder={f.placeholder} onChange={(e) => onChange(f.key, e.target.value)} />
+              <textarea
+                id={id}
+                rows={f.type === "lines" ? 6 : 3}
+                value={String(draft[f.key] ?? "")}
+                placeholder={f.placeholder}
+                onChange={(e) => onChange(f.key, e.target.value)}
+              />
             )}
             {f.hint && <p className="field-hint">{f.hint}</p>}
           </div>
@@ -155,36 +303,188 @@ function FieldInputs({ fields, draft, onChange, idPrefix }: { fields: FieldConfi
   );
 }
 
-function PersonalTab({ person, onSave }: { person: ResumePersonalInfo; onSave: (next: ResumePersonalInfo) => Promise<void> }) {
-  const [draft, setDraft] = useState<Draft>(() => toDraft(PERSONAL_FIELDS, person));
+function summarizeVariation(v: PersonalVariation): string {
+  const parts = [v.title, v.location, v.email, v.phone].filter((s) => s && s.trim());
+  return parts.length > 0 ? parts.join(" · ") : "Inherits base details";
+}
+
+function PersonalTab({
+  personStore,
+  onSaveBase,
+  onSaveVariation,
+  onDeleteVariation,
+}: {
+  personStore: PersonStore;
+  onSaveBase: (next: ResumePersonalInfo) => Promise<void>;
+  onSaveVariation: (v: Omit<PersonalVariation, "id"> & { id?: string }) => Promise<PersonalVariation>;
+  onDeleteVariation: (id: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<Draft>(() => toDraft(PERSONAL_FIELDS, personStore.base));
   const [status, setStatus] = useState<string | null>(null);
-  const save = async () => {
+  const [editingVar, setEditingVar] = useState<{ id?: string; draft: Draft } | null>(null);
+  const [confirmVar, setConfirmVar] = useState<string | null>(null);
+  const [varError, setVarError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraft(toDraft(PERSONAL_FIELDS, personStore.base));
+  }, [personStore.base]);
+
+  const saveBase = async () => {
     setStatus(null);
     try {
-      await onSave(fromDraft(PERSONAL_FIELDS, draft) as unknown as ResumePersonalInfo);
+      await onSaveBase(fromDraft(PERSONAL_FIELDS, draft) as unknown as ResumePersonalInfo);
       setStatus("Saved. New resumes use these details.");
     } catch (err) {
       setStatus(String(err));
     }
   };
+
+  const saveVariation = async () => {
+    if (!editingVar) return;
+    setVarError(null);
+    try {
+      const payload = fromDraft(VARIATION_FIELDS, editingVar.draft) as unknown as Omit<PersonalVariation, "id">;
+      await onSaveVariation({ ...payload, id: editingVar.id });
+      setEditingVar(null);
+    } catch (err) {
+      setVarError(String(err));
+    }
+  };
+
+  if (editingVar) {
+    return (
+      <div className="details-pane">
+        <h3>{editingVar.id ? "Edit personal variation" : "New personal variation"}</h3>
+        <p className="muted">Fill only the fields that differ from your base personal details.</p>
+        <FieldInputs
+          fields={VARIATION_FIELDS}
+          draft={editingVar.draft}
+          idPrefix="pv"
+          onChange={(k, v) => setEditingVar((curr) => (curr ? { ...curr, draft: { ...curr.draft, [k]: v } } : curr))}
+        />
+        {varError && (
+          <p className="setup-error" role="alert">
+            {varError}
+          </p>
+        )}
+        <div className="setup-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={saveVariation}
+            disabled={!String(editingVar.draft.label ?? "").trim()}
+          >
+            Save variation
+          </button>
+          <button type="button" className="btn" onClick={() => { setEditingVar(null); setVarError(null); }}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="details-pane">
-      <p className="muted">These stay the same on every resume.</p>
-      <FieldInputs fields={PERSONAL_FIELDS} draft={draft} idPrefix="person" onChange={(k, v) => setDraft((d) => ({ ...d, [k]: v }))} />
+      <p className="muted">Your base personal details stay shared across resumes unless a variation or profile overrides them.</p>
+      <FieldInputs
+        fields={PERSONAL_FIELDS}
+        draft={draft}
+        idPrefix="person"
+        onChange={(k, v) => setDraft((d) => ({ ...d, [k]: v }))}
+      />
       <div className="setup-actions">
-        <button type="button" className="btn btn-primary" onClick={save} disabled={!draft.name.trim()}>
+        <button type="button" className="btn btn-primary" onClick={saveBase} disabled={!String(draft.name ?? "").trim()}>
           Save personal details
         </button>
       </div>
-      {status && <p className="update-status" role="status">{status}</p>}
+      {status && (
+        <p className="update-status" role="status">
+          {status}
+        </p>
+      )}
+
+      <hr className="details-divider" />
+
+      <div className="details-pane-head">
+        <div>
+          <h3>Personal variations</h3>
+          <p className="muted">
+            Alternate contact info, locations, links, or summaries for specific job types (e.g. Remote, Academic, Freelance).
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-small"
+          onClick={() => setEditingVar({ draft: toDraft(VARIATION_FIELDS, {}) })}
+        >
+          Add variation
+        </button>
+      </div>
+
+      {personStore.variations.length === 0 ? (
+        <p className="muted">No personal variations saved yet.</p>
+      ) : (
+        <ul className="item-list" aria-label="Personal variations">
+          {personStore.variations.map((v) => (
+            <li key={v.id} className="item-row">
+              <div className="item-text">
+                <span className="item-title">{v.label}</span>
+                <span className="item-meta">{summarizeVariation(v)}</span>
+              </div>
+              <div className="item-actions">
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  onClick={() => setEditingVar({ id: v.id, draft: toDraft(VARIATION_FIELDS, v) })}
+                  aria-label={`Edit ${v.label}`}
+                >
+                  Edit
+                </button>
+                {confirmVar === v.id ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-small btn-danger"
+                      onClick={async () => {
+                        setConfirmVar(null);
+                        await onDeleteVariation(v.id);
+                      }}
+                    >
+                      Confirm delete
+                    </button>
+                    <button type="button" className="btn btn-small" onClick={() => setConfirmVar(null)}>
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() => setConfirmVar(v.id)}
+                    aria-label={`Delete ${v.label}`}
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
-function ItemsTab({ kind, library, onSave, onDelete }: {
+function ItemsTab({
+  kind,
+  library,
+  onSave,
+  onDelete,
+}: {
   kind: LibraryKind;
   library: Library;
-  onSave: (kind: LibraryKind, id: string | null, fields: Record<string, unknown>) => Promise<void>;
+  onSave: (kind: LibraryKind, id: string | null, fields: Record<string, unknown>) => Promise<unknown>;
   onDelete: (id: string) => Promise<void>;
 }) {
   const config = ITEM_FIELDS[kind];
@@ -193,7 +493,7 @@ function ItemsTab({ kind, library, onSave, onDelete }: {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const requiredMissing = editing ? config.required.some((k) => !editing.draft[k]?.trim()) : true;
+  const requiredMissing = editing ? config.required.some((k) => !String(editing.draft[k] ?? "").trim()) : true;
 
   const save = async () => {
     if (!editing) return;
@@ -218,13 +518,29 @@ function ItemsTab({ kind, library, onSave, onDelete }: {
     return (
       <div className="details-pane">
         <h3>{editing.id ? `Edit ${config.singular}` : `Add ${config.singular}`}</h3>
-        <FieldInputs fields={config.fields} draft={editing.draft} idPrefix={`item-${kind}`} onChange={(k, v) => setEditing((e) => (e ? { ...e, draft: { ...e.draft, [k]: v } } : e))} />
-        {error && <p className="setup-error" role="alert">{error}</p>}
+        <FieldInputs
+          fields={config.fields}
+          draft={editing.draft}
+          idPrefix={`item-${kind}`}
+          onChange={(k, v) => setEditing((e) => (e ? { ...e, draft: { ...e.draft, [k]: v } } : e))}
+        />
+        {error && (
+          <p className="setup-error" role="alert">
+            {error}
+          </p>
+        )}
         <div className="setup-actions">
           <button type="button" className="btn btn-primary" onClick={save} disabled={requiredMissing}>
             Save
           </button>
-          <button type="button" className="btn" onClick={() => { setEditing(null); setError(null); }}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setEditing(null);
+              setError(null);
+            }}
+          >
             Cancel
           </button>
         </div>
@@ -238,33 +554,60 @@ function ItemsTab({ kind, library, onSave, onDelete }: {
         <p className="muted">
           {items.length === 0
             ? `No ${config.singular}s yet. Add them here once and reuse them on any resume.`
-            : `${items.length} saved. Choose which ones go on each resume in Profiles.`}
+            : kind === "education"
+              ? `${items.length} saved. Entries marked Base are included on all jobs by default.`
+              : `${items.length} saved. Choose which ones go on each resume in Profiles or when tailoring.`}
         </p>
-        <button type="button" className="btn btn-primary btn-small" onClick={() => setEditing({ id: null, draft: toDraft(config.fields, {}) })}>
+        <button
+          type="button"
+          className="btn btn-primary btn-small"
+          onClick={() => setEditing({ id: null, draft: toDraft(config.fields, {}) })}
+        >
           Add {config.singular}
         </button>
       </div>
-      {error && <p className="setup-error" role="alert">{error}</p>}
+      {error && (
+        <p className="setup-error" role="alert">
+          {error}
+        </p>
+      )}
       <ul className="item-list" aria-label={`Saved ${config.singular}s`}>
         {items.map((item) => {
-          const { title, meta } = summarize(kind, item);
+          const { title, meta, badge } = summarize(kind, item);
           return (
             <li key={item.id} className="item-row">
               <div className="item-text">
-                <span className="item-title">{title}</span>
+                <span className="item-title">
+                  {title}
+                  {badge && <span className="tag">{badge}</span>}
+                </span>
                 {meta && <span className="item-meta">{meta}</span>}
               </div>
               <div className="item-actions">
-                <button type="button" className="btn btn-small" onClick={() => setEditing({ id: item.id, draft: toDraft(config.fields, item) })} aria-label={`Edit ${title}`}>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  onClick={() => setEditing({ id: item.id, draft: toDraft(config.fields, item) })}
+                  aria-label={`Edit ${title}`}
+                >
                   Edit
                 </button>
                 {confirming === item.id ? (
                   <>
-                    <button type="button" className="btn btn-small btn-danger" onClick={() => remove(item.id)}>Confirm delete</button>
-                    <button type="button" className="btn btn-small" onClick={() => setConfirming(null)}>Cancel</button>
+                    <button type="button" className="btn btn-small btn-danger" onClick={() => remove(item.id)}>
+                      Confirm delete
+                    </button>
+                    <button type="button" className="btn btn-small" onClick={() => setConfirming(null)}>
+                      Cancel
+                    </button>
                   </>
                 ) : (
-                  <button type="button" className="btn btn-small" onClick={() => setConfirming(item.id)} aria-label={`Delete ${title}`}>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() => setConfirming(item.id)}
+                    aria-label={`Delete ${title}`}
+                  >
                     Delete
                   </button>
                 )}
@@ -277,29 +620,81 @@ function ItemsTab({ kind, library, onSave, onDelete }: {
   );
 }
 
-const SECTIONS: { kind: LibraryKind; key: keyof ProfileSpec; label: string }[] = [
+type IdListKey = "experienceIds" | "projectIds" | "educationIds" | "skillIds" | "certificationIds" | "customIds";
+
+const SECTIONS: { kind: LibraryKind; key: IdListKey; label: string }[] = [
   { kind: "experience", key: "experienceIds", label: "Experience" },
   { kind: "project", key: "projectIds", label: "Projects" },
   { kind: "education", key: "educationIds", label: "Education" },
   { kind: "skill", key: "skillIds", label: "Skills" },
+  { kind: "certification", key: "certificationIds", label: "Certifications" },
+  { kind: "custom", key: "customIds", label: "Additional" },
 ];
 
-function ProfilesTab({ profiles, library, onSave, onDelete }: {
+function ProfilesTab({
+  profiles,
+  library,
+  variations,
+  onSave,
+  onDelete,
+}: {
   profiles: Profile[];
   library: Library;
+  variations: PersonalVariation[];
   onSave: (id: string | null, name: string, spec: ProfileSpec) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
   const [editing, setEditing] = useState<{ id: string | null; name: string; spec: ProfileSpec } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [expandedItem, setExpandedItem] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
-  const startNew = () => setEditing({ id: null, name: "", spec: defaultProfileSpec(library) });
-  const toggle = (key: keyof ProfileSpec, id: string) =>
+  const startNew = () => {
+    setExpandedItem({});
+    setEditing({ id: null, name: "", spec: defaultProfileSpec(library) });
+  };
+
+  const toggle = (key: IdListKey, id: string) =>
     setEditing((e) => {
       if (!e) return e;
-      const ids = e.spec[key] as string[];
+      const ids = e.spec[key] ?? [];
       return { ...e, spec: { ...e.spec, [key]: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] } };
+    });
+
+  const toggleBullet = (itemId: string, totalBullets: number, bulletIdx: number) =>
+    setEditing((e) => {
+      if (!e) return e;
+      const current = e.spec.bulletPicks?.[itemId] ?? Array.from({ length: totalBullets }, (_, i) => i);
+      const next = current.includes(bulletIdx)
+        ? current.filter((i) => i !== bulletIdx)
+        : [...current, bulletIdx].sort((a, b) => a - b);
+      const nextMap = { ...(e.spec.bulletPicks ?? {}), [itemId]: next };
+      if (next.length === totalBullets) delete nextMap[itemId];
+      return {
+        ...e,
+        spec: {
+          ...e.spec,
+          bulletPicks: Object.keys(nextMap).length > 0 ? nextMap : undefined,
+        },
+      };
+    });
+
+  const toggleSkillToken = (groupId: string, allSkills: string[], token: string) =>
+    setEditing((e) => {
+      if (!e) return e;
+      const current = e.spec.skillPicks?.[groupId] ?? allSkills;
+      const next = current.includes(token)
+        ? current.filter((s) => s !== token)
+        : allSkills.filter((s) => s === token || current.includes(s));
+      const nextMap = { ...(e.spec.skillPicks ?? {}), [groupId]: next };
+      if (next.length === allSkills.length) delete nextMap[groupId];
+      return {
+        ...e,
+        spec: {
+          ...e.spec,
+          skillPicks: Object.keys(nextMap).length > 0 ? nextMap : undefined,
+        },
+      };
     });
 
   const save = async () => {
@@ -319,40 +714,152 @@ function ProfilesTab({ profiles, library, onSave, onDelete }: {
         <h3>{editing.id ? "Edit profile" : "New profile"}</h3>
         <div className="field">
           <label htmlFor="profile-name">Profile name</label>
-          <input id="profile-name" type="text" value={editing.name} placeholder="Backend engineer" maxLength={100} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+          <input
+            id="profile-name"
+            type="text"
+            value={editing.name}
+            placeholder="Backend engineer"
+            maxLength={100}
+            onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+          />
         </div>
+        {variations.length > 0 && (
+          <div className="field">
+            <label htmlFor="profile-variation">Personal details variation</label>
+            <select
+              id="profile-variation"
+              value={editing.spec.personalVariationId ?? ""}
+              onChange={(e) =>
+                setEditing({
+                  ...editing,
+                  spec: { ...editing.spec, personalVariationId: e.target.value || undefined },
+                })
+              }
+            >
+              <option value="">Base personal details</option>
+              {variations.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="field">
           <label htmlFor="profile-headline">Headline</label>
-          <input id="profile-headline" type="text" value={editing.spec.headline} placeholder="Backend Engineer" onChange={(e) => setEditing({ ...editing, spec: { ...editing.spec, headline: e.target.value } })} />
+          <input
+            id="profile-headline"
+            type="text"
+            value={editing.spec.headline}
+            placeholder="Backend Engineer"
+            onChange={(e) => setEditing({ ...editing, spec: { ...editing.spec, headline: e.target.value } })}
+          />
         </div>
         <div className="field">
           <label htmlFor="profile-summary">Summary</label>
-          <textarea id="profile-summary" rows={3} value={editing.spec.summary} onChange={(e) => setEditing({ ...editing, spec: { ...editing.spec, summary: e.target.value } })} />
+          <textarea
+            id="profile-summary"
+            rows={3}
+            value={editing.spec.summary}
+            onChange={(e) => setEditing({ ...editing, spec: { ...editing.spec, summary: e.target.value } })}
+          />
         </div>
         {SECTIONS.map(({ kind, key, label }) => {
           const items = library[kind] as unknown as ({ id: string } & Record<string, unknown>)[];
+          const selectedIds = editing.spec[key] ?? [];
           return (
             <fieldset className="choice-group" key={kind}>
               <legend>{label}</legend>
               {items.length === 0 && <p className="muted">Nothing saved yet. Add some in the {label} tab.</p>}
               {items.map((item) => {
-                const { title } = summarize(kind, item);
+                const { title, badge } = summarize(kind, item);
+                const checked = selectedIds.includes(item.id);
+                const bullets = Array.isArray(item.bullets) ? (item.bullets as string[]) : [];
+                const skillTokens =
+                  kind === "skill"
+                    ? String(item.skills ?? "")
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter(Boolean)
+                    : [];
+                const canTailorSub = checked && ((kind !== "custom" && bullets.length > 0) || skillTokens.length > 1);
+                const isExpanded = !!expandedItem[item.id];
+                const chosenBullets = editing.spec.bulletPicks?.[item.id] ?? bullets.map((_, i) => i);
+                const chosenSkills = editing.spec.skillPicks?.[item.id] ?? skillTokens;
+
                 return (
-                  <label className="check-row" key={item.id}>
-                    <input type="checkbox" checked={(editing.spec[key] as string[]).includes(item.id)} onChange={() => toggle(key, item.id)} />
-                    {title}
-                  </label>
+                  <div key={item.id} className="profile-item-block">
+                    <div className="profile-item-row">
+                      <label className="check-row">
+                        <input type="checkbox" checked={checked} onChange={() => toggle(key, item.id)} />
+                        <span>
+                          {title}
+                          {badge && <span className="tag">{badge}</span>}
+                        </span>
+                      </label>
+                      {canTailorSub && (
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() => setExpandedItem((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+                        >
+                          {kind === "skill"
+                            ? `${isExpanded ? "Hide" : "Pick"} skills (${chosenSkills.length}/${skillTokens.length})`
+                            : `${isExpanded ? "Hide" : "Pick"} bullets (${chosenBullets.length}/${bullets.length})`}
+                        </button>
+                      )}
+                    </div>
+                    {canTailorSub && isExpanded && kind !== "skill" && (
+                      <div className="profile-subchoices">
+                        {bullets.map((b, idx) => (
+                          <label className="check-row check-subrow" key={idx}>
+                            <input
+                              type="checkbox"
+                              checked={chosenBullets.includes(idx)}
+                              onChange={() => toggleBullet(item.id, bullets.length, idx)}
+                            />
+                            <span>{b}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    {canTailorSub && isExpanded && kind === "skill" && (
+                      <div className="profile-subchoices profile-skill-chips">
+                        {skillTokens.map((tok) => (
+                          <label className="check-row check-chip" key={tok}>
+                            <input
+                              type="checkbox"
+                              checked={chosenSkills.includes(tok)}
+                              onChange={() => toggleSkillToken(item.id, skillTokens, tok)}
+                            />
+                            <span>{tok}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </fieldset>
           );
         })}
-        {error && <p className="setup-error" role="alert">{error}</p>}
+        {error && (
+          <p className="setup-error" role="alert">
+            {error}
+          </p>
+        )}
         <div className="setup-actions">
           <button type="button" className="btn btn-primary" onClick={save} disabled={!editing.name.trim()}>
             Save profile
           </button>
-          <button type="button" className="btn" onClick={() => { setEditing(null); setError(null); }}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setEditing(null);
+              setError(null);
+            }}
+          >
             Cancel
           </button>
         </div>
@@ -364,37 +871,91 @@ function ProfilesTab({ profiles, library, onSave, onDelete }: {
     <div className="details-pane">
       <div className="details-pane-head">
         <p className="muted">
-          A profile is a version of your resume for a kind of job, with its own headline, summary and choice of entries. Your personal details are shared by all of them.
+          A profile is a saved configuration for a kind of job, with its own personal variation, headline, summary, and chosen entries or bullets.
         </p>
         <button type="button" className="btn btn-primary btn-small" onClick={startNew}>
           New profile
         </button>
       </div>
-      {error && <p className="setup-error" role="alert">{error}</p>}
+      {error && (
+        <p className="setup-error" role="alert">
+          {error}
+        </p>
+      )}
       <ul className="item-list" aria-label="Profiles">
-        {profiles.map((p) => (
-          <li key={p.id} className="item-row">
-            <div className="item-text">
-              <span className="item-title">{p.name}</span>
-              <span className="item-meta">{p.headline || "No headline"}</span>
-            </div>
-            <div className="item-actions">
-              <button type="button" className="btn btn-small" onClick={() => setEditing({ id: p.id, name: p.name, spec: { headline: p.headline, summary: p.summary, experienceIds: p.experienceIds, projectIds: p.projectIds, educationIds: p.educationIds, skillIds: p.skillIds } })} aria-label={`Edit ${p.name}`}>
-                Edit
-              </button>
-              {confirming === p.id ? (
-                <>
-                  <button type="button" className="btn btn-small btn-danger" onClick={async () => { setConfirming(null); try { await onDelete(p.id); } catch (err) { setError(String(err)); } }}>Confirm delete</button>
-                  <button type="button" className="btn btn-small" onClick={() => setConfirming(null)}>Cancel</button>
-                </>
-              ) : (
-                <button type="button" className="btn btn-small" onClick={() => setConfirming(p.id)} aria-label={`Delete ${p.name}`}>
-                  Delete
+        {profiles.map((p) => {
+          const variation = p.personalVariationId
+            ? variations.find((v) => v.id === p.personalVariationId)?.label
+            : undefined;
+          const meta = [p.headline || "No headline", variation ? `Personal: ${variation}` : ""].filter(Boolean).join(" · ");
+          return (
+            <li key={p.id} className="item-row">
+              <div className="item-text">
+                <span className="item-title">{p.name}</span>
+                <span className="item-meta">{meta}</span>
+              </div>
+              <div className="item-actions">
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  onClick={() => {
+                    setExpandedItem({});
+                    setEditing({
+                      id: p.id,
+                      name: p.name,
+                      spec: {
+                        personalVariationId: p.personalVariationId,
+                        headline: p.headline,
+                        summary: p.summary,
+                        experienceIds: p.experienceIds,
+                        projectIds: p.projectIds,
+                        educationIds: p.educationIds,
+                        skillIds: p.skillIds,
+                        certificationIds: p.certificationIds ?? [],
+                        customIds: p.customIds ?? [],
+                        bulletPicks: p.bulletPicks,
+                        skillPicks: p.skillPicks,
+                      },
+                    });
+                  }}
+                  aria-label={`Edit ${p.name}`}
+                >
+                  Edit
                 </button>
-              )}
-            </div>
-          </li>
-        ))}
+                {confirming === p.id ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-small btn-danger"
+                      onClick={async () => {
+                        setConfirming(null);
+                        try {
+                          await onDelete(p.id);
+                        } catch (err) {
+                          setError(String(err));
+                        }
+                      }}
+                    >
+                      Confirm delete
+                    </button>
+                    <button type="button" className="btn btn-small" onClick={() => setConfirming(null)}>
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() => setConfirming(p.id)}
+                    aria-label={`Delete ${p.name}`}
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -408,7 +969,8 @@ function DetailsManager({ documents, onClose }: DetailsManagerProps) {
   const dialogRef = useDialog<HTMLDivElement>(onClose);
 
   const importable = useMemo(() => documents.filter((d) => d.resume_data), [documents]);
-  const isEmpty = !details.person.name && Object.values(details.library).every((items) => items.length === 0);
+  const isEmpty =
+    !details.person.name && Object.values(details.library).every((items) => items.length === 0);
 
   const runImport = async () => {
     const doc = documents.find((d) => d.id === importId);
@@ -416,7 +978,11 @@ function DetailsManager({ documents, onClose }: DetailsManagerProps) {
     try {
       const data: ResumeData = normalizeResumeData(JSON.parse(doc.resume_data));
       const added = await details.importFromResume(data);
-      setImportMessage(added === 0 ? "Everything in that resume was already saved." : `Saved ${added} ${added === 1 ? "entry" : "entries"} from that resume.`);
+      setImportMessage(
+        added === 0
+          ? "Everything in that resume was already saved."
+          : `Saved ${added} ${added === 1 ? "entry" : "entries"} from that resume.`
+      );
     } catch (err) {
       setImportMessage(`That resume couldn't be imported: ${err}`);
     }
@@ -424,7 +990,14 @@ function DetailsManager({ documents, onClose }: DetailsManagerProps) {
 
   return (
     <div className="dialog-backdrop">
-      <div ref={dialogRef} className="dialog dialog-wide" role="dialog" aria-modal="true" aria-labelledby="details-title" tabIndex={-1}>
+      <div
+        ref={dialogRef}
+        className="dialog dialog-wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="details-title"
+        tabIndex={-1}
+      >
         <div className="dialog-head">
           <h2 id="details-title">My details</h2>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
@@ -433,7 +1006,11 @@ function DetailsManager({ documents, onClose }: DetailsManagerProps) {
         </div>
 
         <div className="dialog-body details-body">
-          {details.error && <p className="setup-error" role="alert">{details.error}</p>}
+          {details.error && (
+            <p className="setup-error" role="alert">
+              {details.error}
+            </p>
+          )}
           {isEmpty && !details.loading && (
             <p className="muted">
               Enter your details once and every new resume can start filled in. Already have a resume here? Import it below.
@@ -445,7 +1022,9 @@ function DetailsManager({ documents, onClose }: DetailsManagerProps) {
               <select id="import-resume" value={importId} onChange={(e) => setImportId(e.target.value)}>
                 <option value="">Choose a resume…</option>
                 {importable.map((d) => (
-                  <option key={d.id} value={d.id}>{d.title}</option>
+                  <option key={d.id} value={d.id}>
+                    {d.title}
+                  </option>
                 ))}
               </select>
               <button type="button" className="btn btn-small" onClick={runImport} disabled={!importId}>
@@ -453,24 +1032,54 @@ function DetailsManager({ documents, onClose }: DetailsManagerProps) {
               </button>
             </div>
           )}
-          {importMessage && <p className="update-status" role="status">{importMessage}</p>}
+          {importMessage && (
+            <p className="update-status" role="status">
+              {importMessage}
+            </p>
+          )}
 
           <div className="tab-bar" role="tablist" aria-label="My details sections">
             {TABS.map((t) => (
-              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`tab ${tab === t.id ? "selected" : ""}`} onClick={() => setTab(t.id)}>
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                className={`tab ${tab === t.id ? "selected" : ""}`}
+                onClick={() => setTab(t.id)}
+              >
                 {t.label}
               </button>
             ))}
           </div>
 
           {details.loading ? (
-            <p className="muted" role="status">Loading…</p>
+            <p className="muted" role="status">
+              Loading…
+            </p>
           ) : tab === "personal" ? (
-            <PersonalTab person={details.person} onSave={details.savePerson} />
+            <PersonalTab
+              personStore={details.personStore}
+              onSaveBase={details.savePerson}
+              onSaveVariation={details.savePersonalVariation}
+              onDeleteVariation={details.deletePersonalVariation}
+            />
           ) : tab === "profiles" ? (
-            <ProfilesTab profiles={details.profiles} library={details.library} onSave={details.saveProfile} onDelete={details.deleteProfile} />
+            <ProfilesTab
+              profiles={details.profiles}
+              library={details.library}
+              variations={details.personStore.variations}
+              onSave={details.saveProfile}
+              onDelete={details.deleteProfile}
+            />
           ) : (
-            <ItemsTab key={tab} kind={tab} library={details.library} onSave={details.saveItem} onDelete={details.deleteItem} />
+            <ItemsTab
+              key={tab}
+              kind={tab}
+              library={details.library}
+              onSave={details.saveItem}
+              onDelete={details.deleteItem}
+            />
           )}
         </div>
 

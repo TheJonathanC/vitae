@@ -171,4 +171,61 @@ describe("DetailsManager", () => {
     expect(await screen.findByText("That entry is too large to save.")).toBeInTheDocument();
     expect(within(screen.getByRole("dialog")).queryByText(/Saved\./)).not.toBeInTheDocument();
   });
+
+  it("saves and deletes personal detail variations", async () => {
+    const store: Store = { person: JSON.stringify({ name: "Jane Doe", location: "Austin, TX" }), rows: [], profiles: [] };
+    await open(store);
+    fireEvent.click(screen.getByText("Add variation"));
+    fireEvent.change(screen.getByLabelText("Variation name"), { target: { value: "Remote EU" } });
+    fireEvent.change(screen.getByLabelText("Location"), { target: { value: "Remote (CET)" } });
+    fireEvent.click(screen.getByText("Save variation"));
+    expect(await screen.findByText("Remote EU")).toBeInTheDocument();
+    const saved = JSON.parse(store.person!);
+    expect(saved.variations).toHaveLength(1);
+    expect(saved.variations[0]).toMatchObject({ label: "Remote EU", location: "Remote (CET)" });
+  });
+
+  it("adds certifications and base education, and picks bullets inside a profile", async () => {
+    const store: Store = {
+      person: JSON.stringify({ name: "Jane Doe", variations: [{ id: "pv-1", label: "Remote" }] }),
+      rows: [
+        {
+          id: "e1",
+          kind: "experience",
+          data: JSON.stringify({ role: "Engineer", company: "Acme", bullets: ["One", "Two"] }),
+          created_at: "",
+          updated_at: "",
+        },
+      ],
+      profiles: [],
+    };
+    await open(store);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Certifications" }));
+    fireEvent.click(screen.getByText("Add certification"));
+    fireEvent.change(screen.getByLabelText("Certification name"), { target: { value: "AWS Solutions Architect" } });
+    fireEvent.change(screen.getByLabelText("Issuing organization"), { target: { value: "AWS" } });
+    fireEvent.click(screen.getByText("Save"));
+    expect(await screen.findByText("AWS Solutions Architect · AWS")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Education" }));
+    fireEvent.click(screen.getByText("Add education entry"));
+    fireEvent.change(screen.getByLabelText("Degree"), { target: { value: "B.S. CS" } });
+    fireEvent.change(screen.getByLabelText("School"), { target: { value: "State U" } });
+    expect(screen.getByLabelText(/Base education/)).toBeChecked();
+    fireEvent.click(screen.getByText("Save"));
+    expect(await screen.findByText("Base")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Profiles" }));
+    fireEvent.click(screen.getByText("New profile"));
+    fireEvent.change(screen.getByLabelText("Profile name"), { target: { value: "Cloud" } });
+    fireEvent.change(screen.getByLabelText("Personal details variation"), { target: { value: "pv-1" } });
+    fireEvent.click(screen.getByText("Pick bullets (2/2)"));
+    fireEvent.click(screen.getByLabelText("Two"));
+    fireEvent.click(screen.getByText("Save profile"));
+    expect(await screen.findByText("Cloud")).toBeInTheDocument();
+    const profileData = JSON.parse(store.profiles[0].data);
+    expect(profileData.personalVariationId).toBe("pv-1");
+    expect(profileData.bulletPicks).toEqual({ e1: [0] });
+  });
 });

@@ -202,7 +202,14 @@ pub struct Profile {
     pub updated_at: String,
 }
 
-pub const LIBRARY_KINDS: &[&str] = &["experience", "project", "education", "skill"];
+pub const LIBRARY_KINDS: &[&str] = &[
+    "experience",
+    "project",
+    "education",
+    "skill",
+    "certification",
+    "custom",
+];
 const MAX_PAYLOAD_BYTES: usize = 200_000;
 
 fn invalid(message: &str) -> rusqlite::Error {
@@ -653,6 +660,15 @@ mod tests {
 
         let all = list_library_items(&db).unwrap();
         assert_eq!(all.len(), 2);
+
+        let cert = save_library_item(&db, None, "certification", r#"{"name":"AWS SA"}"#).unwrap();
+        assert_eq!(cert.kind, "certification");
+        let custom = save_library_item(&db, None, "custom", r#"{"sectionTitle":"Awards","title":"Best Hack"}"#).unwrap();
+        assert_eq!(custom.kind, "custom");
+        assert_eq!(list_library_items(&db).unwrap().len(), 4);
+        delete_library_item(&db, &cert.id).unwrap();
+        delete_library_item(&db, &custom.id).unwrap();
+
         delete_library_item(&db, &created.id).unwrap();
         assert_eq!(list_library_items(&db).unwrap().len(), 1);
         assert!(delete_library_item(&db, &created.id).is_err());

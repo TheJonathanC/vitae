@@ -5,10 +5,17 @@ import { useDetails } from "../hooks/useDetails";
 import { buildResumeData, defaultProfileSpec } from "../utils/library";
 import { getEmptyResumeData } from "../utils/templateEngine";
 import { ROLE_PRESETS, findRolePreset } from "../utils/rolePresets";
-import { applyTargetPlan, buildTargetPlan, extractKeywords, KeywordStatus } from "../utils/targeting";
-import { AiSettingsView, ResumeData, RewriteItem, Template } from "../types";
+import {
+  applyTargetPlan,
+  buildTargetPlan,
+  evaluateSelection,
+  extractKeywords,
+  KeywordStatus,
+} from "../utils/targeting";
+import { AiSettingsView, ProfileSpec, ResumeData, RewriteItem, Template } from "../types";
 import { applyReview, collectBullets, makeReviewRows, ReviewRow } from "../utils/aiReview";
 import AiReview from "./AiReview";
+import { ManualTailorPanel } from "./ManualTailorPanel";
 import { IconX } from "./Icons";
 
 export interface NewResumeOptions {
@@ -30,8 +37,16 @@ const MAX_JOB_TEXT = 20000;
 
 const KEYWORD_GROUPS: { status: KeywordStatus["status"]; label: string; hint: string }[] = [
   { status: "used", label: "On your resume", hint: "Terms from the job that your resume now covers." },
-  { status: "available", label: "In your details, left out", hint: "You have these saved but they didn't make the cut. Add them from the form if they matter." },
-  { status: "missing", label: "Not in your details", hint: "The job asks for these and nothing you've saved mentions them. Add them only if they're true." },
+  {
+    status: "available",
+    label: "In your details, left out",
+    hint: "You have these saved but they didn't make the cut. Add them from the form or manual tailor if they matter.",
+  },
+  {
+    status: "missing",
+    label: "Not in your details",
+    hint: "The job asks for these and nothing you've saved mentions them. Add them only if they're true.",
+  },
 ];
 
 /** In-app replacement for window.prompt(), which not every webview implements. */
@@ -43,6 +58,9 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
   const [role, setRole] = useState("");
   const [jobText, setJobText] = useState("");
   const [headline, setHeadline] = useState("");
+  const [personalVariationId, setPersonalVariationId] = useState<string>("");
+  const [manualMode, setManualMode] = useState(false);
+  const [manualSpec, setManualSpec] = useState<ProfileSpec | null>(null);
   const deferredJobText = useDeferredValue(jobText);
   const [ai, setAi] = useState<AiSettingsView | null>(null);
   const [improve, setImprove] = useState(false);
@@ -67,16 +85,87 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
   const canTarget = selected !== BLANK;
   const wantsTarget = canTarget && (role !== "" || deferredJobText.trim() !== "");
 
+  const keywords = useMemo(
+    () => (wantsTarget ? extractKeywords(deferredJobText, preset) : []),
+    [wantsTarget, deferredJobText, preset]
+  );
+
   const plan = useMemo(() => {
-    if (!wantsTarget) return null;
-    const keywords = extractKeywords(deferredJobText, preset);
-    return keywords.length === 0 ? null : buildTargetPlan(details.library, baseSpec, keywords);
-  }, [wantsTarget, deferredJobText, preset, details.library, baseSpec]);
+    if (!wantsTarget || keywords.length === 0) return null;
+    return buildTargetPlan(details.library, baseSpec, keywords);
+  }, [wantsTarget, keywords, details.library, baseSpec]);
+
+  const effectiveManualSpec: ProfileSpec = useMemo(() => {
+    if (manualSpec) return manualSpec;
+    if (plan) {
+      return {
+        ...plan.spec,
+        personalVariationId: personalVariationId || baseSpec.personalVariationId,
+      };
+    }
+    return {
+      ...baseSpec,
+      personalVariationId: personalVariationId || baseSpec.personalVariationId,
+    };
+  }, [manualSpec, plan, baseSpec, personalVariationId]);
+
+  const activePreview = useMemo(() => {
+    if (keywords.length === 0) return null;
+    if (manualMode) {
+      const ev = evaluateSelection(details.library, effectiveManualSpec, keywords);
+      return {
+        coverage: ev.coverage,
+        keywords: ev.keywords,
+        expCount: effectiveManualSpec.experienceIds.length,
+        projCount: effectiveManualSpec.projectIds.length,
+      };
+    }
+    if (!plan) return null;
+    return {
+      coverage: plan.coverage,
+      keywords: plan.keywords,
+      expCount: plan.spec.experienceIds.length,
+      projCount: plan.spec.projectIds.length,
+    };
+  }, [keywords, manualMode, details.library, effectiveManualSpec, plan]);
+
+  const enterManualMode = () => {
+    setManualSpec(
+      plan
+        ? { ...plan.spec, personalVariationId: personalVariationId || baseSpec.personalVariationId }
+        : { ...baseSpec, personalVariationId: personalVariationId || baseSpec.personalVariationId }
+    );
+    setManualMode(true);
+  };
+
+  const resetManualFromAuto = () => {
+    if (plan) {
+      setManualSpec({ ...plan.spec, personalVariationId: personalVariationId || baseSpec.personalVariationId });
+    } else {
+      setManualSpec({ ...baseSpec, personalVariationId: personalVariationId || baseSpec.personalVariationId });
+    }
+  };
 
   const build = (): ResumeData => {
     if (selected === BLANK) return getEmptyResumeData();
-    if (plan) return applyTargetPlan(details.person, details.library, plan, headline.trim() || profile?.headline || preset?.headline || undefined);
-    return buildResumeData(details.person, details.library, { ...baseSpec, headline: headline.trim() || baseSpec.headline });
+    const chosenHeadline = headline.trim() || profile?.headline || preset?.headline || undefined;
+    if (manualMode) {
+      return buildResumeData(details.personStore, details.library, {
+        ...effectiveManualSpec,
+        headline: chosenHeadline ?? effectiveManualSpec.headline,
+      });
+    }
+    if (plan) {
+      const planWithVar = personalVariationId
+        ? { ...plan, spec: { ...plan.spec, personalVariationId } }
+        : plan;
+      return applyTargetPlan(details.personStore, details.library, planWithVar, chosenHeadline);
+    }
+    return buildResumeData(details.personStore, details.library, {
+      ...baseSpec,
+      personalVariationId: personalVariationId || baseSpec.personalVariationId,
+      headline: headline.trim() || baseSpec.headline,
+    });
   };
 
   const aiReady = ai?.has_key === true && ai.model !== null;
@@ -107,12 +196,14 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
   };
 
   const toggleRow = (id: string) =>
-    setPending((current) => (current ? { ...current, rows: current.rows.map((r) => (r.id === id ? { ...r, use: !r.use } : r)) } : current));
+    setPending((current) =>
+      current ? { ...current, rows: current.rows.map((r) => (r.id === id ? { ...r, use: !r.use } : r)) } : current
+    );
 
-  const counts = plan
+  const counts = activePreview
     ? [
-        ["experience", plan.spec.experienceIds.length, baseSpec.experienceIds.length],
-        ["project", plan.spec.projectIds.length, baseSpec.projectIds.length],
+        ["experience", activePreview.expCount, baseSpec.experienceIds.length],
+        ["project", activePreview.projCount, baseSpec.projectIds.length],
       ]
     : [];
 
@@ -120,7 +211,7 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
     <div className="dialog-backdrop" onClick={onCancel}>
       <form
         ref={dialogRef}
-        className="dialog"
+        className={`dialog ${manualMode ? "dialog-wide" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-document-title"
@@ -166,7 +257,15 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
 
               <div className="field">
                 <label htmlFor="new-document-source">Start from</label>
-                <select id="new-document-source" value={selected} onChange={(e) => setSource(e.target.value)}>
+                <select
+                  id="new-document-source"
+                  value={selected}
+                  onChange={(e) => {
+                    setSource(e.target.value);
+                    setManualSpec(null);
+                    setPersonalVariationId("");
+                  }}
+                >
                   <option value={BLANK}>A blank resume</option>
                   {hasDetails && <option value={EVERYTHING}>Everything I've saved</option>}
                   {details.profiles.map((p) => (
@@ -185,14 +284,32 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
                 )}
               </div>
 
-              <details className="target-section" open={wantsTarget || undefined}>
+              {canTarget && details.personStore.variations.length > 0 && !manualMode && (
+                <div className="field">
+                  <label htmlFor="new-document-variation">Personal details</label>
+                  <select
+                    id="new-document-variation"
+                    value={personalVariationId || profile?.personalVariationId || ""}
+                    onChange={(e) => setPersonalVariationId(e.target.value)}
+                  >
+                    <option value="">Base personal details</option>
+                    {details.personStore.variations.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <details className="target-section" open={wantsTarget || manualMode || undefined}>
                 <summary>Tailor to a job (optional)</summary>
                 {!canTarget ? (
                   <p className="field-hint">Choose a profile or "Everything I've saved" above to tailor it to a job.</p>
                 ) : (
                   <>
                     <p className="field-hint">
-                      Vitae picks the entries and bullets that fit the job best. It only chooses from what you've saved and never writes new claims.
+                      Vitae can automatically pick the entries and bullets that fit the job best, or you can tailor every item and bullet manually.
                     </p>
                     <div className="field">
                       <label htmlFor="target-role">Role</label>
@@ -226,16 +343,56 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
                         placeholder={profile?.headline || preset?.headline || "Backend Engineer"}
                       />
                     </div>
-                    {plan && (
+
+                    <div className="tailor-mode-bar">
+                      <div className="segmented" role="group" aria-label="Tailoring mode">
+                        <button
+                          type="button"
+                          className={!manualMode ? "active" : ""}
+                          onClick={() => setManualMode(false)}
+                        >
+                          Auto-pick
+                        </button>
+                        <button
+                          type="button"
+                          className={manualMode ? "active" : ""}
+                          onClick={enterManualMode}
+                        >
+                          Customize manually
+                        </button>
+                      </div>
+                      {manualMode && plan && (
+                        <button type="button" className="btn btn-small" onClick={resetManualFromAuto}>
+                          Reset to auto-pick
+                        </button>
+                      )}
+                    </div>
+
+                    {activePreview && (
                       <div className="target-result" role="region" aria-label="Match preview">
                         <p>
-                          <strong>{plan.coverage}%</strong> of the job's key terms are on this resume.
+                          <strong>{activePreview.coverage}%</strong> of the job's key terms are on this resume.
                         </p>
                         <p className="muted">
-                          Using {counts.map(([kind, used, total]) => `${used} of ${total} ${kind === "experience" ? (total === 1 ? "role" : "roles") : total === 1 ? "project" : "projects"}`).join(" and ")}.
+                          Using{" "}
+                          {counts
+                            .map(
+                              ([kind, used, total]) =>
+                                `${used} of ${total} ${
+                                  kind === "experience"
+                                    ? total === 1
+                                      ? "role"
+                                      : "roles"
+                                    : total === 1
+                                      ? "project"
+                                      : "projects"
+                                }`
+                            )
+                            .join(" and ")}
+                          .
                         </p>
                         {KEYWORD_GROUPS.map(({ status, label, hint }) => {
-                          const terms = plan.keywords.filter((k) => k.status === status);
+                          const terms = activePreview.keywords.filter((k) => k.status === status);
                           if (terms.length === 0) return null;
                           return (
                             <div key={status} className="keyword-group">
@@ -250,19 +407,33 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
                         })}
                       </div>
                     )}
-                  {plan && (aiReady ? (
-                    <>
-                      <label className="check-row">
-                        <input type="checkbox" checked={improve} onChange={(e) => setImprove(e.target.checked)} />
-                        Improve the wording with AI ({ai?.model})
-                      </label>
-                      <p className="field-hint">
-                        Sends the bullets on this resume and the job description to {ai?.provider_name}. You review every change before it's used.
-                      </p>
-                    </>
-                  ) : (
-                    <p className="field-hint">Want AI to polish the wording? Add an API key in Settings.</p>
-                  ))}
+
+                    {manualMode && (
+                      <ManualTailorPanel
+                        personStore={details.personStore}
+                        library={details.library}
+                        spec={effectiveManualSpec}
+                        onChange={setManualSpec}
+                        keywords={keywords}
+                        onSaveAsProfile={(name, s) => details.saveProfile(null, name, s)}
+                      />
+                    )}
+
+                    {plan &&
+                      (aiReady ? (
+                        <>
+                          <label className="check-row">
+                            <input type="checkbox" checked={improve} onChange={(e) => setImprove(e.target.checked)} />
+                            Improve the wording with AI ({ai?.model})
+                          </label>
+                          <p className="field-hint">
+                            Sends the bullets on this resume and the job description to {ai?.provider_name}. You review
+                            every change before it's used.
+                          </p>
+                        </>
+                      ) : (
+                        <p className="field-hint">Want AI to polish the wording? Add an API key in Settings.</p>
+                      ))}
                   </>
                 )}
               </details>

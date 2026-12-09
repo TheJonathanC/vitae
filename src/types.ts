@@ -217,7 +217,86 @@ export interface TexOverview {
   packages: TexPackage[];
 }
 
-export type LibraryKind = "experience" | "project" | "education" | "skill";
+export type LibraryKind =
+  | "experience"
+  | "project"
+  | "education"
+  | "skill"
+  | "certification"
+  | "custom";
+
+/** A named variation of personal details; non-empty fields override the base person. */
+export interface PersonalVariation {
+  id: string;
+  label: string;
+  name?: string;
+  title?: string;
+  email?: string;
+  phone?: string;
+  location?: string;
+  website?: string;
+  linkedin?: string;
+  github?: string;
+  summary?: string;
+  notes?: string;
+}
+
+export interface PersonStore {
+  base: ResumePersonalInfo;
+  variations: PersonalVariation[];
+}
+
+export interface LibraryExperienceItem extends ResumeExperienceItem {
+  employmentType?: string;
+  technologies?: string;
+  tags?: string;
+  notes?: string;
+}
+
+export interface LibraryEducationItem extends ResumeEducationItem {
+  /** Base education stays included across profiles/jobs by default. */
+  isBase?: boolean;
+  gpa?: string;
+  honors?: string;
+  coursework?: string;
+  tags?: string;
+}
+
+export interface LibraryProjectItem extends ResumeProjectItem {
+  role?: string;
+  startDate?: string;
+  endDate?: string;
+  tags?: string;
+  notes?: string;
+}
+
+export interface LibrarySkillItem extends ResumeSkillItem {
+  tags?: string;
+  notes?: string;
+}
+
+export interface LibraryCertificationItem {
+  id: string;
+  name: string;
+  issuer?: string;
+  date?: string;
+  expiryDate?: string;
+  credentialId?: string;
+  link?: string;
+  skills?: string;
+  notes?: string;
+}
+
+export interface LibraryCustomItem {
+  id: string;
+  sectionTitle: string;
+  title: string;
+  subtitle?: string;
+  date?: string;
+  description?: string;
+  bullets: string[];
+  tags?: string;
+}
 
 /** A row from the backend; `data` is the item's JSON without its id. */
 export interface LibraryRow {
@@ -230,20 +309,29 @@ export interface LibraryRow {
 
 /** The reusable entries a user has saved, each carrying its library id. */
 export interface Library {
-  experience: ResumeExperienceItem[];
-  project: ResumeProjectItem[];
-  education: ResumeEducationItem[];
-  skill: ResumeSkillItem[];
+  experience: LibraryExperienceItem[];
+  project: LibraryProjectItem[];
+  education: LibraryEducationItem[];
+  skill: LibrarySkillItem[];
+  certification: LibraryCertificationItem[];
+  custom: LibraryCustomItem[];
 }
 
-/** Which library entries a profile includes, plus its own headline and summary. */
+/** Which library entries a profile includes, plus its own personal variation, headline and summary. */
 export interface ProfileSpec {
+  personalVariationId?: string;
   headline: string;
   summary: string;
   experienceIds: string[];
   projectIds: string[];
   educationIds: string[];
   skillIds: string[];
+  certificationIds?: string[];
+  customIds?: string[];
+  /** Selected bullet indices per experience/project id. Omitted means keep all bullets. */
+  bulletPicks?: Record<string, number[]>;
+  /** Ordered/selected skill names per skill group id. Omitted means keep all skills. */
+  skillPicks?: Record<string, string[]>;
 }
 
 export interface ProfileRow {

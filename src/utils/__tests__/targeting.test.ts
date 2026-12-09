@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { applyTargetPlan, buildTargetPlan, extractKeywords, mentions, variantsOf } from "../targeting";
+import { applyTargetPlan, buildTargetPlan, evaluateSelection, extractKeywords, mentions, variantsOf } from "../targeting";
 import { findRolePreset, ROLE_PRESETS } from "../rolePresets";
-import { defaultProfileSpec, parseLibrary, parsePerson } from "../library";
+import { defaultProfileSpec, emptyLibrary, parseLibrary, parsePerson } from "../library";
 import { LibraryRow } from "../../types";
 
 const row = (id: string, kind: LibraryRow["kind"], data: object): LibraryRow => ({ id, kind, data: JSON.stringify(data), created_at: "", updated_at: "" });
@@ -199,7 +199,7 @@ describe("buildTargetPlan", () => {
   it("scores coverage between 0 and 100 and rises with relevant content", () => {
     expect(plan.coverage).toBeGreaterThan(0);
     expect(plan.coverage).toBeLessThanOrEqual(100);
-    const empty = buildTargetPlan({ experience: [], project: [], education: [], skill: [] }, defaultProfileSpec({ experience: [], project: [], education: [], skill: [] }), keywords);
+    const empty = buildTargetPlan(emptyLibrary(), defaultProfileSpec(emptyLibrary()), keywords);
     expect(empty.coverage).toBe(0);
     expect(empty.keywords.every((k) => k.status === "missing")).toBe(true);
   });
@@ -211,8 +211,39 @@ describe("buildTargetPlan", () => {
 
   it("handles no keywords and an empty library", () => {
     expect(buildTargetPlan(library, base, []).coverage).toBe(0);
-    const none = { experience: [], project: [], education: [], skill: [] };
+    const none = emptyLibrary();
     expect(buildTargetPlan(none, defaultProfileSpec(none), keywords).spec.experienceIds).toEqual([]);
+  });
+
+  it("always preserves base education even if a base profile omitted it or keywords don't match", () => {
+    const lib = parseLibrary([
+      row("edu-base", "education", { degree: "B.S. CS", institution: "State U", isBase: true }),
+      row("edu-extra", "education", { degree: "Summer Bootcamp", institution: "Camp", isBase: false }),
+    ]);
+    const partialSpec = { ...defaultProfileSpec(lib), educationIds: ["edu-extra"] };
+    const result = buildTargetPlan(lib, partialSpec, keywords);
+    expect(result.spec.educationIds).toContain("edu-base");
+    expect(result.spec.educationIds).toContain("edu-extra");
+  });
+
+  it("scores detailed metadata (technologies, tags, certifications) and evaluates manual selections", () => {
+    const rich = parseLibrary([
+      row("e1", "experience", {
+        role: "Platform Engineer",
+        company: "Acme",
+        technologies: "Terraform, Kubernetes",
+        bullets: ["Managed clusters"],
+      }),
+      row("c1", "certification", {
+        name: "AWS Solutions Architect",
+        issuer: "AWS",
+        skills: "aws, cloud",
+      }),
+    ]);
+    const p = buildTargetPlan(rich, defaultProfileSpec(rich), keywords);
+    expect(p.spec.certificationIds).toEqual(["c1"]);
+    const manual = evaluateSelection(rich, { ...p.spec, certificationIds: [] }, keywords);
+    expect(manual.keywords.find((k) => k.term === "aws")?.status).toBe("available");
   });
 });
 
