@@ -31,9 +31,9 @@ type Tab = "personal" | LibraryKind | "profiles";
 const TABS: { id: Tab; label: string }[] = [
   { id: "personal", label: "Personal" },
   { id: "experience", label: "Experience" },
-  { id: "project", label: "Projects" },
   { id: "education", label: "Education" },
   { id: "skill", label: "Skills" },
+  { id: "project", label: "Projects" },
   { id: "certification", label: "Certifications" },
   { id: "custom", label: "Additional" },
   { id: "profiles", label: "Profiles" },
@@ -50,26 +50,26 @@ interface FieldConfig {
 
 const PERSONAL_FIELDS: FieldConfig[] = [
   { key: "name", label: "Full name", type: "text" },
-  { key: "title", label: "Default headline", type: "text", placeholder: "Software Engineer" },
+  { key: "title", label: "Default headline", type: "text", placeholder: "e.g. Operations Manager, Registered Nurse, Designer" },
   { key: "email", label: "Email", type: "text" },
   { key: "phone", label: "Phone", type: "text" },
-  { key: "location", label: "Location", type: "text", placeholder: "Austin, TX" },
-  { key: "website", label: "Website", type: "text" },
+  { key: "location", label: "Location", type: "text", placeholder: "e.g. Austin, TX" },
+  { key: "website", label: "Website / portfolio", type: "text" },
   { key: "linkedin", label: "LinkedIn", type: "text", placeholder: "linkedin.com/in/you" },
-  { key: "github", label: "GitHub", type: "text", placeholder: "github.com/you" },
-  { key: "summary", label: "Default summary", type: "area", hint: "Profiles and variations can replace this with their own." },
+  { key: "github", label: "GitHub (optional)", type: "text", placeholder: "github.com/you" },
+  { key: "summary", label: "Default summary", type: "area", hint: "Profiles and contact variations can replace this with their own." },
 ];
 
 const VARIATION_FIELDS: FieldConfig[] = [
-  { key: "label", label: "Variation name", type: "text", placeholder: "Remote / Freelance" },
-  { key: "name", label: "Full name override", type: "text", placeholder: "Leave blank to use base" },
-  { key: "title", label: "Headline", type: "text", placeholder: "Principal Consultant" },
-  { key: "email", label: "Email", type: "text", placeholder: "Leave blank to use base" },
-  { key: "phone", label: "Phone", type: "text", placeholder: "Leave blank to use base" },
-  { key: "location", label: "Location", type: "text", placeholder: "Remote (US / EU)" },
-  { key: "website", label: "Website", type: "text", placeholder: "Leave blank to use base" },
-  { key: "linkedin", label: "LinkedIn", type: "text", placeholder: "Leave blank to use base" },
-  { key: "github", label: "GitHub", type: "text", placeholder: "Leave blank to use base" },
+  { key: "label", label: "Variation name", type: "text", placeholder: "e.g. Local, Remote, Consulting" },
+  { key: "name", label: "Full name override", type: "text", placeholder: "Leave blank to use default" },
+  { key: "title", label: "Headline", type: "text", placeholder: "e.g. Operations Consultant" },
+  { key: "email", label: "Email", type: "text", placeholder: "Leave blank to use default" },
+  { key: "phone", label: "Phone", type: "text", placeholder: "Leave blank to use default" },
+  { key: "location", label: "Location", type: "text", placeholder: "e.g. Remote / Relocating to Chicago" },
+  { key: "website", label: "Website / portfolio", type: "text", placeholder: "Leave blank to use default" },
+  { key: "linkedin", label: "LinkedIn", type: "text", placeholder: "Leave blank to use default" },
+  { key: "github", label: "GitHub", type: "text", placeholder: "Leave blank to use default" },
   { key: "summary", label: "Summary", type: "area", placeholder: "Tailored summary for this variation" },
   { key: "notes", label: "Notes", type: "area", hint: "Private reminder for when to use this variation." },
 ];
@@ -80,46 +80,46 @@ const ITEM_FIELDS: Record<LibraryKind, { singular: string; fields: FieldConfig[]
     required: ["role", "company"],
     fields: [
       { key: "role", label: "Job title", type: "text" },
-      { key: "company", label: "Company", type: "text" },
-      { key: "employmentType", label: "Employment type", type: "text", placeholder: "Full-time, Contract, Internship" },
+      { key: "company", label: "Organization / company", type: "text" },
+      { key: "employmentType", label: "Employment type", type: "text", placeholder: "Full-time, Part-time, Contract, Internship" },
       { key: "location", label: "Location", type: "text" },
       { key: "startDate", label: "Start", type: "text", placeholder: "Jan 2022" },
       { key: "endDate", label: "End", type: "text", placeholder: "Present" },
-      { key: "technologies", label: "Technologies & tools", type: "text", placeholder: "Rust, PostgreSQL, AWS, Docker", hint: "Used when matching and tailoring to jobs." },
-      { key: "tags", label: "Role & domain tags", type: "text", placeholder: "backend, payments, leadership", hint: "Keywords to help tailor this role to job descriptions." },
-      { key: "bullets", label: "What you did", type: "lines", hint: "One achievement per line. Add as many as you like; profiles and job targets pick the best ones." },
-      { key: "notes", label: "Detailed context & notes", type: "area", hint: "Extra background, metrics, or stories kept for tailoring reference." },
+      { key: "technologies", label: "Skills & tools used", type: "text", placeholder: "e.g. Excel, Salesforce, Patient Care, Python", hint: "Helps match this role when tailoring to job postings." },
+      { key: "tags", label: "Keywords & focus areas", type: "text", placeholder: "e.g. leadership, budgeting, customer service", hint: "Optional keywords to help match this role to jobs." },
+      { key: "bullets", label: "What you did", type: "lines", hint: "One achievement per line. Add as many as you like; profiles and job tailoring let you pick the best ones." },
+      { key: "notes", label: "Detailed context & notes", type: "area", hint: "Extra background, numbers, or notes kept for your own reference." },
     ],
   },
   project: {
     singular: "project",
     required: ["name"],
     fields: [
-      { key: "name", label: "Project name", type: "text" },
-      { key: "role", label: "Your role", type: "text", placeholder: "Creator, Lead Developer" },
-      { key: "technologies", label: "Technologies", type: "text", placeholder: "React, Rust, SQLite" },
+      { key: "name", label: "Project name", type: "text", placeholder: "e.g. Store Redesign, Fundraising Campaign, Mobile App" },
+      { key: "role", label: "Your role", type: "text", placeholder: "e.g. Project Lead, Coordinator, Creator" },
+      { key: "technologies", label: "Skills & tools used", type: "text", placeholder: "e.g. Canva, Excel, Event Planning, React" },
       { key: "link", label: "Link", type: "text" },
       { key: "startDate", label: "Start", type: "text" },
       { key: "endDate", label: "End", type: "text" },
-      { key: "tags", label: "Tags & keywords", type: "text", placeholder: "open source, cli, distributed" },
-      { key: "bullets", label: "What it does", type: "lines", hint: "One point per line." },
-      { key: "notes", label: "Detailed notes", type: "area", hint: "Extra architecture or metric details for tailoring." },
+      { key: "tags", label: "Keywords", type: "text", placeholder: "e.g. community, design, operations" },
+      { key: "bullets", label: "Highlights", type: "lines", hint: "One point per line." },
+      { key: "notes", label: "Detailed notes", type: "area", hint: "Extra context or results for tailoring reference." },
     ],
   },
   education: {
     singular: "education entry",
     required: ["degree", "institution"],
     fields: [
-      { key: "degree", label: "Degree", type: "text" },
+      { key: "degree", label: "Degree or program", type: "text", placeholder: "e.g. B.A. Communications, B.S. Nursing" },
       { key: "institution", label: "School", type: "text" },
       { key: "location", label: "Location", type: "text" },
       { key: "startDate", label: "Start", type: "text" },
       { key: "endDate", label: "End", type: "text" },
-      { key: "gpa", label: "GPA", type: "text", placeholder: "3.9/4.0" },
-      { key: "honors", label: "Honors", type: "text", placeholder: "Magna Cum Laude, Dean's List" },
-      { key: "coursework", label: "Relevant coursework", type: "text", placeholder: "Distributed Systems, Databases, Algorithms" },
-      { key: "details", label: "Details", type: "area", hint: "Additional honors, thesis, or notes." },
-      { key: "tags", label: "Tags", type: "text", placeholder: "cs, research, ml" },
+      { key: "gpa", label: "GPA (optional)", type: "text", placeholder: "e.g. 3.8/4.0" },
+      { key: "honors", label: "Honors (optional)", type: "text", placeholder: "e.g. Cum Laude, Dean's List" },
+      { key: "coursework", label: "Relevant coursework", type: "text", placeholder: "e.g. Accounting, Statistics, Public Health" },
+      { key: "details", label: "Details", type: "area", hint: "Additional honors, thesis, or activities." },
+      { key: "tags", label: "Keywords", type: "text", placeholder: "e.g. business, nursing, research" },
       { key: "isBase", label: "Base education (include on all jobs by default)", type: "checkbox", defaultBool: true },
     ],
   },
@@ -127,23 +127,23 @@ const ITEM_FIELDS: Record<LibraryKind, { singular: string; fields: FieldConfig[]
     singular: "skill group",
     required: ["category"],
     fields: [
-      { key: "category", label: "Group", type: "text", placeholder: "Languages" },
-      { key: "skills", label: "Skills", type: "text", placeholder: "TypeScript, Go, SQL", hint: "Separate with commas." },
-      { key: "tags", label: "Role tags", type: "text", placeholder: "backend, cloud, ml" },
-      { key: "notes", label: "Notes", type: "area", hint: "Proficiency or years of experience for reference." },
+      { key: "category", label: "Group", type: "text", placeholder: "e.g. Core Skills, Software & Tools, Languages" },
+      { key: "skills", label: "Skills", type: "text", placeholder: "e.g. Communication, Project Management, Excel, Spanish", hint: "Separate with commas." },
+      { key: "tags", label: "Focus areas", type: "text", placeholder: "e.g. management, finance, operations" },
+      { key: "notes", label: "Notes", type: "area", hint: "Proficiency level or years of experience for your reference." },
     ],
   },
   certification: {
     singular: "certification",
     required: ["name"],
     fields: [
-      { key: "name", label: "Certification name", type: "text", placeholder: "AWS Certified Solutions Architect" },
-      { key: "issuer", label: "Issuing organization", type: "text", placeholder: "Amazon Web Services" },
+      { key: "name", label: "Certification or license name", type: "text", placeholder: "e.g. PMP, RN License, CPA, AWS Solutions Architect" },
+      { key: "issuer", label: "Issuing organization", type: "text", placeholder: "e.g. PMI, State Board of Nursing, AICPA" },
       { key: "date", label: "Issue date", type: "text", placeholder: "Mar 2025" },
       { key: "expiryDate", label: "Expiry date", type: "text", placeholder: "Mar 2028" },
-      { key: "credentialId", label: "Credential ID", type: "text" },
-      { key: "link", label: "Credential URL", type: "text" },
-      { key: "skills", label: "Related skills & keywords", type: "text", placeholder: "aws, cloud architecture, iam" },
+      { key: "credentialId", label: "Credential or license ID", type: "text" },
+      { key: "link", label: "Verification URL", type: "text" },
+      { key: "skills", label: "Related skills & keywords", type: "text", placeholder: "e.g. project management, clinical care, accounting" },
       { key: "notes", label: "Notes", type: "area" },
     ],
   },
@@ -151,13 +151,13 @@ const ITEM_FIELDS: Record<LibraryKind, { singular: string; fields: FieldConfig[]
     singular: "additional entry",
     required: ["sectionTitle", "title"],
     fields: [
-      { key: "sectionTitle", label: "Section title", type: "text", placeholder: "Awards, Publications, Languages" },
-      { key: "title", label: "Title", type: "text", placeholder: "Best Paper Award" },
+      { key: "sectionTitle", label: "Section title", type: "text", placeholder: "e.g. Volunteer Work, Awards, Languages, Publications" },
+      { key: "title", label: "Title", type: "text", placeholder: "e.g. Community Food Bank Volunteer" },
       { key: "subtitle", label: "Organization / venue", type: "text" },
       { key: "date", label: "Date", type: "text", placeholder: "2024" },
       { key: "description", label: "Summary", type: "text" },
       { key: "bullets", label: "Bullet points", type: "lines", hint: "Optional details, one per line." },
-      { key: "tags", label: "Tags", type: "text", placeholder: "research, leadership" },
+      { key: "tags", label: "Keywords", type: "text", placeholder: "e.g. leadership, community, bilingual" },
     ],
   },
 };
@@ -623,76 +623,56 @@ type IdListKey = "experienceIds" | "projectIds" | "educationIds" | "skillIds" | 
 
 const SECTIONS: { kind: LibraryKind; key: IdListKey; label: string }[] = [
   { kind: "experience", key: "experienceIds", label: "Experience" },
-  { kind: "project", key: "projectIds", label: "Projects" },
   { kind: "education", key: "educationIds", label: "Education" },
   { kind: "skill", key: "skillIds", label: "Skills" },
+  { kind: "project", key: "projectIds", label: "Projects" },
   { kind: "certification", key: "certificationIds", label: "Certifications" },
   { kind: "custom", key: "customIds", label: "Additional" },
 ];
+
+function summarizeProfileContents(spec: ProfileSpec, variations: PersonalVariation[]): string {
+  const parts: string[] = [];
+  const variation = spec.personalVariationId
+    ? variations.find((v) => v.id === spec.personalVariationId)?.label
+    : undefined;
+  parts.push(variation ? `Contact: ${variation}` : "Default contact");
+  if (spec.experienceIds.length > 0) parts.push(`${spec.experienceIds.length} ${spec.experienceIds.length === 1 ? "role" : "roles"}`);
+  if (spec.educationIds.length > 0) parts.push(`${spec.educationIds.length} education`);
+  if (spec.skillIds.length > 0) parts.push(`${spec.skillIds.length} skill ${spec.skillIds.length === 1 ? "group" : "groups"}`);
+  if (spec.projectIds.length > 0) parts.push(`${spec.projectIds.length} ${spec.projectIds.length === 1 ? "project" : "projects"}`);
+  if ((spec.certificationIds?.length ?? 0) > 0) parts.push(`${spec.certificationIds!.length} cert${spec.certificationIds!.length === 1 ? "" : "s"}`);
+  if ((spec.customIds?.length ?? 0) > 0) parts.push(`${spec.customIds!.length} additional`);
+  return parts.join(" · ");
+}
 
 function ProfilesTab({
   profiles,
   library,
   variations,
+  currentDocumentTitle,
   onSave,
   onDelete,
   onLoadProfile,
-  editRequest,
-  onClearEditRequest,
+  onLoadAll,
 }: {
   profiles: Profile[];
   library: Library;
   variations: PersonalVariation[];
+  currentDocumentTitle?: string;
   onSave: (id: string | null, name: string, spec: ProfileSpec) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onLoadProfile?: (profile: Profile) => void;
-  editRequest?: { mode: "new"; variationId?: string } | { mode: "edit"; profileId: string } | null;
-  onClearEditRequest?: () => void;
+  onLoadAll?: () => void;
 }) {
   const [editing, setEditing] = useState<{ id: string | null; name: string; spec: ProfileSpec } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [expandedItem, setExpandedItem] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
-  const startNew = (variationId?: string) => {
+  const startNew = () => {
     setExpandedItem({});
-    const baseSpec = defaultProfileSpec(library);
-    setEditing({
-      id: null,
-      name: "",
-      spec: variationId ? { ...baseSpec, personalVariationId: variationId } : baseSpec,
-    });
+    setEditing({ id: null, name: "", spec: defaultProfileSpec(library) });
   };
-
-  useEffect(() => {
-    if (!editRequest) return;
-    if (editRequest.mode === "new") {
-      startNew(editRequest.variationId);
-    } else {
-      const found = profiles.find((p) => p.id === editRequest.profileId);
-      if (found) {
-        setExpandedItem({});
-        setEditing({
-          id: found.id,
-          name: found.name,
-          spec: {
-            personalVariationId: found.personalVariationId,
-            headline: found.headline,
-            summary: found.summary,
-            experienceIds: found.experienceIds,
-            projectIds: found.projectIds,
-            educationIds: found.educationIds,
-            skillIds: found.skillIds,
-            certificationIds: found.certificationIds ?? [],
-            customIds: found.customIds ?? [],
-            bulletPicks: found.bulletPicks,
-            skillPicks: found.skillPicks,
-          },
-        });
-      }
-    }
-    onClearEditRequest?.();
-  }, [editRequest]);
 
   const toggle = (key: IdListKey, id: string) =>
     setEditing((e) => {
@@ -907,13 +887,18 @@ function ProfilesTab({
     );
   }
 
+  const hasSavedItems = Object.values(library).some((items) => items.length > 0);
+  const loadTitle = currentDocumentTitle
+    ? `Load into "${currentDocumentTitle}"`
+    : "Load into the open resume";
+
   return (
     <div className="details-pane">
       <div className="details-pane-head">
         <p className="muted">
-          A profile is a saved resume preset for a specific kind of job (like Backend or Frontend). It remembers which contact details, headline, summary, entries, and bullets to include.
+          Profiles are ready-to-use versions of your resume for different kinds of jobs. Pick one when creating a new resume, or load one into your open resume below.
         </p>
-        <button type="button" className="btn btn-primary btn-small" onClick={() => startNew()}>
+        <button type="button" className="btn btn-primary btn-small" onClick={startNew}>
           New profile
         </button>
       </div>
@@ -922,91 +907,117 @@ function ProfilesTab({
           {error}
         </p>
       )}
-      <ul className="item-list" aria-label="Profiles">
-        {profiles.map((p) => {
-          const variation = p.personalVariationId
-            ? variations.find((v) => v.id === p.personalVariationId)?.label
-            : undefined;
-          const meta = [p.headline || "No headline", variation ? `Personal: ${variation}` : ""].filter(Boolean).join(" · ");
-          return (
-            <li key={p.id} className="item-row">
-              <div className="item-text">
-                <span className="item-title">{p.name}</span>
-                <span className="item-meta">{meta}</span>
+      <div className="profile-cards" role="list" aria-label="Profiles">
+        {onLoadAll && hasSavedItems && (
+          <div className="profile-card profile-card-default" role="listitem">
+            <div className="profile-card-main">
+              <div className="profile-card-head">
+                <span className="profile-card-title">All saved details</span>
               </div>
-              <div className="item-actions">
-                {onLoadProfile && (
+              <p className="profile-card-meta">
+                {summarizeProfileContents(defaultProfileSpec(library), variations)}
+              </p>
+            </div>
+            <div className="item-actions">
+              <button
+                type="button"
+                className="btn btn-small"
+                onClick={onLoadAll}
+                title={loadTitle}
+                data-testid="btn-load-all-details"
+              >
+                Load into resume
+              </button>
+            </div>
+          </div>
+        )}
+        {profiles.length === 0 && (
+          <p className="muted">
+            No custom profiles yet. Create one to save a tailored combination for a specific role.
+          </p>
+        )}
+        {profiles.map((p) => (
+          <div key={p.id} className="profile-card" role="listitem">
+            <div className="profile-card-main">
+              <div className="profile-card-head">
+                <span className="profile-card-title">{p.name}</span>
+                {p.headline && <span className="profile-card-headline">{p.headline}</span>}
+              </div>
+              <p className="profile-card-meta">{summarizeProfileContents(p, variations)}</p>
+            </div>
+            <div className="item-actions">
+              {onLoadProfile && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-small"
+                  onClick={() => onLoadProfile(p)}
+                  title={loadTitle}
+                  aria-label={`Load ${p.name} into resume`}
+                >
+                  Load into resume
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-small"
+                onClick={() => {
+                  setExpandedItem({});
+                  setEditing({
+                    id: p.id,
+                    name: p.name,
+                    spec: {
+                      personalVariationId: p.personalVariationId,
+                      headline: p.headline,
+                      summary: p.summary,
+                      experienceIds: p.experienceIds,
+                      projectIds: p.projectIds,
+                      educationIds: p.educationIds,
+                      skillIds: p.skillIds,
+                      certificationIds: p.certificationIds ?? [],
+                      customIds: p.customIds ?? [],
+                      bulletPicks: p.bulletPicks,
+                      skillPicks: p.skillPicks,
+                    },
+                  });
+                }}
+                aria-label={`Edit ${p.name}`}
+              >
+                Edit
+              </button>
+              {confirming === p.id ? (
+                <>
                   <button
                     type="button"
-                    className="btn btn-primary btn-small"
-                    onClick={() => onLoadProfile(p)}
-                    aria-label={`Load ${p.name} into resume`}
+                    className="btn btn-small btn-danger"
+                    onClick={async () => {
+                      setConfirming(null);
+                      try {
+                        await onDelete(p.id);
+                      } catch (err) {
+                        setError(String(err));
+                      }
+                    }}
                   >
-                    Load into resume
+                    Confirm delete
                   </button>
-                )}
+                  <button type="button" className="btn btn-small" onClick={() => setConfirming(null)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
                   className="btn btn-small"
-                  onClick={() => {
-                    setExpandedItem({});
-                    setEditing({
-                      id: p.id,
-                      name: p.name,
-                      spec: {
-                        personalVariationId: p.personalVariationId,
-                        headline: p.headline,
-                        summary: p.summary,
-                        experienceIds: p.experienceIds,
-                        projectIds: p.projectIds,
-                        educationIds: p.educationIds,
-                        skillIds: p.skillIds,
-                        certificationIds: p.certificationIds ?? [],
-                        customIds: p.customIds ?? [],
-                        bulletPicks: p.bulletPicks,
-                        skillPicks: p.skillPicks,
-                      },
-                    });
-                  }}
-                  aria-label={`Edit ${p.name}`}
+                  onClick={() => setConfirming(p.id)}
+                  aria-label={`Delete ${p.name}`}
                 >
-                  Edit
+                  Delete
                 </button>
-                {confirming === p.id ? (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger"
-                      onClick={async () => {
-                        setConfirming(null);
-                        try {
-                          await onDelete(p.id);
-                        } catch (err) {
-                          setError(String(err));
-                        }
-                      }}
-                    >
-                      Confirm delete
-                    </button>
-                    <button type="button" className="btn btn-small" onClick={() => setConfirming(null)}>
-                      Cancel
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    onClick={() => setConfirming(p.id)}
-                    aria-label={`Delete ${p.name}`}
-                  >
-                    Delete
-                  </button>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -1014,44 +1025,19 @@ function ProfilesTab({
 function DetailsManager({ currentDocumentTitle, onApplyToResume, onClose }: DetailsManagerProps) {
   const details = useDetails();
   const [tab, setTab] = useState<Tab>("personal");
-  const [selectedSource, setSelectedSource] = useState<string>("all");
-  const [profileEditRequest, setProfileEditRequest] = useState<
-    { mode: "new"; variationId?: string } | { mode: "edit"; profileId: string } | null
-  >(null);
   const dialogRef = useDialog<HTMLDivElement>(onClose);
 
   const isEmpty =
     !details.person.name && Object.values(details.library).every((items) => items.length === 0);
 
-  const selectedProfile = details.profiles.find((p) => p.id === selectedSource) ?? null;
+  const tabCount = (id: Tab): number => {
+    if (id === "personal") return 0;
+    if (id === "profiles") return details.profiles.length;
+    return details.library[id].length;
+  };
 
-  const loadIntoResume = (sourceValue: string) => {
+  const applySpecToResume = (spec: ProfileSpec) => {
     if (!onApplyToResume) return;
-    let spec: ProfileSpec;
-    if (sourceValue === "all") {
-      spec = defaultProfileSpec(details.library);
-    } else if (sourceValue.startsWith("var:")) {
-      spec = {
-        ...defaultProfileSpec(details.library),
-        personalVariationId: sourceValue.slice(4),
-      };
-    } else {
-      const profile = details.profiles.find((p) => p.id === sourceValue);
-      if (!profile) return;
-      spec = {
-        personalVariationId: profile.personalVariationId,
-        headline: profile.headline,
-        summary: profile.summary,
-        experienceIds: profile.experienceIds,
-        projectIds: profile.projectIds,
-        educationIds: profile.educationIds,
-        skillIds: profile.skillIds,
-        certificationIds: profile.certificationIds ?? [],
-        customIds: profile.customIds ?? [],
-        bulletPicks: profile.bulletPicks,
-        skillPicks: profile.skillPicks,
-      };
-    }
     const built = buildResumeData(details.personStore, details.library, spec);
     onApplyToResume(built);
     onClose();
@@ -1082,90 +1068,27 @@ function DetailsManager({ currentDocumentTitle, onApplyToResume, onClose }: Deta
           )}
           {isEmpty && !details.loading && (
             <p className="muted">
-              Enter your details once and reuse them across resumes. Create profiles to save different variations for different jobs.
+              Enter your details once and reuse them across every resume. Use the Profiles tab to save ready-to-use versions for different jobs.
             </p>
-          )}
-          {!isEmpty && !details.loading && (
-            <div className="profile-bar">
-              <label htmlFor="details-profile-select">Profile</label>
-              <select
-                id="details-profile-select"
-                value={selectedSource}
-                onChange={(e) => setSelectedSource(e.target.value)}
-              >
-                <option value="all">All saved details</option>
-                {details.personStore.variations.map((v) => (
-                  <option key={`var-${v.id}`} value={`var:${v.id}`}>
-                    All saved details — {v.label}
-                  </option>
-                ))}
-                {details.profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <div className="profile-bar-actions">
-                {selectedProfile ? (
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    onClick={() => {
-                      setTab("profiles");
-                      setProfileEditRequest({ mode: "edit", profileId: selectedProfile.id });
-                    }}
-                  >
-                    Edit profile
-                  </button>
-                ) : (
-                  tab !== "profiles" && (
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      onClick={() => {
-                        setTab("profiles");
-                        setProfileEditRequest({
-                          mode: "new",
-                          variationId: selectedSource.startsWith("var:") ? selectedSource.slice(4) : undefined,
-                        });
-                      }}
-                    >
-                      New profile
-                    </button>
-                  )
-                )}
-                {onApplyToResume && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-small"
-                    onClick={() => loadIntoResume(selectedSource)}
-                    title={
-                      currentDocumentTitle
-                        ? `Load this profile into "${currentDocumentTitle}"`
-                        : "Load this profile into the current resume"
-                    }
-                    data-testid="btn-load-profile"
-                  >
-                    Load into resume
-                  </button>
-                )}
-              </div>
-            </div>
           )}
 
           <div className="tab-bar" role="tablist" aria-label="My details sections">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                className={`tab ${tab === t.id ? "selected" : ""}`}
-                onClick={() => setTab(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
+            {TABS.map((t) => {
+              const count = tabCount(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  className={`tab ${tab === t.id ? "selected" : ""}`}
+                  onClick={() => setTab(t.id)}
+                >
+                  {t.label}
+                  {count > 0 && <span className="tab-count">{count}</span>}
+                </button>
+              );
+            })}
           </div>
 
           {details.loading ? (
@@ -1184,11 +1107,28 @@ function DetailsManager({ currentDocumentTitle, onApplyToResume, onClose }: Deta
               profiles={details.profiles}
               library={details.library}
               variations={details.personStore.variations}
+              currentDocumentTitle={currentDocumentTitle}
               onSave={details.saveProfile}
               onDelete={details.deleteProfile}
-              onLoadProfile={onApplyToResume ? (p) => loadIntoResume(p.id) : undefined}
-              editRequest={profileEditRequest}
-              onClearEditRequest={() => setProfileEditRequest(null)}
+              onLoadProfile={
+                onApplyToResume
+                  ? (p) =>
+                      applySpecToResume({
+                        personalVariationId: p.personalVariationId,
+                        headline: p.headline,
+                        summary: p.summary,
+                        experienceIds: p.experienceIds,
+                        projectIds: p.projectIds,
+                        educationIds: p.educationIds,
+                        skillIds: p.skillIds,
+                        certificationIds: p.certificationIds ?? [],
+                        customIds: p.customIds ?? [],
+                        bulletPicks: p.bulletPicks,
+                        skillPicks: p.skillPicks,
+                      })
+                  : undefined
+              }
+              onLoadAll={onApplyToResume ? () => applySpecToResume(defaultProfileSpec(details.library)) : undefined}
             />
           ) : (
             <ItemsTab

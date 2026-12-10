@@ -33,6 +33,14 @@ const LEXICON = [
   "selenium", "cypress", "playwright", "jest", "postman", "jira", "confluence", "figma", "sketch", "wireframing", "prototyping", "design systems", "usability testing", "user research", "interaction design",
   "leadership", "mentoring", "stakeholder management", "cross-functional", "roadmap", "product strategy", "prioritization", "go-to-market", "okrs", "kpis", "project management", "risk management", "budgeting", "forecasting", "financial modeling", "financial reporting", "gaap", "audit", "reconciliation", "pmp", "change management", "vendor management",
   "seo", "content marketing", "email marketing", "social media", "campaigns", "google analytics", "hubspot", "crm", "salesforce", "zendesk", "copywriting", "lead generation", "pipeline", "quota", "negotiation", "prospecting", "customer success", "onboarding", "retention", "churn", "nps", "saas", "b2b",
+  "patient care", "clinical documentation", "ehr", "epic", "hipaa", "triage", "care planning", "medication administration", "patient education", "bls", "acls", "cpr", "infection control", "case management", "quality improvement",
+  "curriculum development", "lesson planning", "classroom management", "student assessment", "differentiated instruction", "student engagement", "iep", "special education", "tutoring", "parent communication",
+  "operations management", "process improvement", "supply chain", "inventory management", "logistics", "procurement", "lean", "six sigma", "quality control", "warehousing", "erp", "safety compliance", "staff training", "scheduling",
+  "recruiting", "talent acquisition", "employee relations", "hris", "workday", "payroll", "performance management", "benefits administration", "interviewing", "compensation", "conflict resolution",
+  "calendar management", "office management", "travel coordination", "microsoft office", "google workspace", "powerpoint", "data entry", "event planning", "invoicing", "bookkeeping", "quickbooks", "sap", "record keeping",
+  "contract review", "legal research", "compliance", "regulatory", "due diligence", "litigation", "gdpr", "privacy", "policy", "governance",
+  "customer service", "store operations", "cash handling", "merchandising", "point of sale", "guest relations", "loss prevention", "team leadership",
+  "cad", "autocad", "solidworks", "matlab", "manufacturing", "osha", "root cause analysis", "troubleshooting", "technical documentation",
 ];
 
 /** Different ways of writing the same thing; matching any one counts for all. */
@@ -58,6 +66,11 @@ const ALIASES: string[][] = [
   ["c#", "csharp"],
   ["unit testing", "unit tests"],
   ["project management", "program management"],
+  ["ehr", "emr", "electronic health records"],
+  ["point of sale", "pos"],
+  ["microsoft office", "ms office", "office 365"],
+  ["google workspace", "g suite"],
+  ["hris", "human resources information system"],
 ];
 
 const STOPWORDS = new Set(

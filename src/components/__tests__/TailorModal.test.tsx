@@ -9,20 +9,20 @@ vi.mock("@tauri-apps/api/tauri", () => ({ invoke: vi.fn() }));
 describe("TailorModal", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("loads saved details, auto-picks or manually tailors, and applies to the open resume", async () => {
+  it("guides through job details and content picking, then applies to the open resume", async () => {
     const person = {
       name: "Jane Doe",
       email: "jane@base.com",
-      variations: [{ id: "pv-1", label: "ML Focus", title: "ML Engineer", email: "jane@ml.com" }],
+      variations: [{ id: "pv-1", label: "Clinical Focus", title: "Registered Nurse", email: "jane@care.org" }],
     };
     const rows = [
       {
         id: "e1",
         kind: "experience",
         data: JSON.stringify({
-          role: "Backend Engineer",
-          company: "Acme",
-          bullets: ["Built Python ML pipelines", "Managed office supplies"],
+          role: "Registered Nurse",
+          company: "City Hospital",
+          bullets: ["Delivered patient care and triage in ER", "Organized breakroom schedule"],
         }),
         created_at: "",
         updated_at: "",
@@ -30,7 +30,7 @@ describe("TailorModal", () => {
       {
         id: "edu1",
         kind: "education",
-        data: JSON.stringify({ degree: "B.S. CS", institution: "State U", isBase: true }),
+        data: JSON.stringify({ degree: "B.S. Nursing", institution: "State U", isBase: true }),
         created_at: "",
         updated_at: "",
       },
@@ -53,21 +53,27 @@ describe("TailorModal", () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByTestId("manual-tailor-panel")).toBeInTheDocument());
+    // Step 1: Enter job details
+    await waitFor(() => expect(screen.getByLabelText("Job description (optional)")).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText("Job description (optional)"), {
-      target: { value: "We need Python and ML experience." },
+      target: { value: "Seeking an RN experienced in patient care, triage, and HIPAA compliance." },
     });
-    expect(await screen.findByRole("region", { name: "Match preview" })).toHaveTextContent(/\d+%/);
+    fireEvent.click(screen.getByTestId("btn-tailor-next"));
 
-    fireEvent.change(screen.getByLabelText("Personal details variation"), { target: { value: "pv-1" } });
-    fireEvent.click(screen.getByLabelText("Managed office supplies"));
+    // Step 2: Review match & pick content
+    await waitFor(() => expect(screen.getByTestId("manual-tailor-panel")).toBeInTheDocument());
+    expect(screen.getByRole("region", { name: "Match preview" })).toHaveTextContent(/\d+% match/);
+
+    fireEvent.change(screen.getByLabelText("Contact variation"), { target: { value: "pv-1" } });
+    fireEvent.click(screen.getByText("Customize highlights (2/2)"));
+    fireEvent.click(screen.getByLabelText("Organized breakroom schedule"));
     fireEvent.click(screen.getByText("Apply to resume"));
 
     expect(onApply).toHaveBeenCalledTimes(1);
     const next = onApply.mock.calls[0][0];
-    expect(next.personal).toMatchObject({ name: "Jane Doe", email: "jane@ml.com", title: "ML Engineer" });
-    expect(next.experience[0].bullets).toEqual(["Built Python ML pipelines"]);
-    expect(next.education[0]).toMatchObject({ degree: "B.S. CS", institution: "State U" });
+    expect(next.personal).toMatchObject({ name: "Jane Doe", email: "jane@care.org", title: "Registered Nurse" });
+    expect(next.experience[0].bullets).toEqual(["Delivered patient care and triage in ER"]);
+    expect(next.education[0]).toMatchObject({ degree: "B.S. Nursing", institution: "State U" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

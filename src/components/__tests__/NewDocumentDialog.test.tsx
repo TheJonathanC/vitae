@@ -329,8 +329,9 @@ describe("NewDocumentDialog", () => {
     fireEvent.click(screen.getByText("Customize manually"));
 
     expect(await screen.findByTestId("manual-tailor-panel")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Personal details variation"), { target: { value: "pv-1" } });
-    // Uncheck the second bullet
+    fireEvent.change(screen.getByLabelText("Contact variation"), { target: { value: "pv-1" } });
+    // Expand and uncheck the second bullet
+    fireEvent.click(screen.getByText("Customize highlights (2/2)"));
     fireEvent.click(screen.getByLabelText("Organized team lunch"));
     fireEvent.click(screen.getByText("Create resume"));
 

@@ -16,6 +16,21 @@ interface SaveDetailsPanelProps {
   onSaved?: () => void;
 }
 
+function summarizeResumeContents(data: ResumeData): string {
+  const parts: string[] = [];
+  if (data.personal.name.trim()) parts.push("contact info");
+  const expCount = data.experience.filter((e) => e.role.trim() || e.company.trim()).length;
+  if (expCount > 0) parts.push(`${expCount} ${expCount === 1 ? "role" : "roles"}`);
+  const eduCount = data.education.filter((e) => e.degree.trim() || e.institution.trim()).length;
+  if (eduCount > 0) parts.push(`${eduCount} education`);
+  const skillCount = data.skills.filter((s) => s.category.trim() || s.skills.trim()).length;
+  if (skillCount > 0) parts.push(`${skillCount} skill ${skillCount === 1 ? "group" : "groups"}`);
+  const projCount = data.projects.filter((p) => p.name.trim()).length;
+  if (projCount > 0) parts.push(`${projCount} ${projCount === 1 ? "project" : "projects"}`);
+  if (parts.length === 0) return "Fill in any section above, then save it here to reuse on future resumes.";
+  return `Ready to save: ${parts.join(", ")}.`;
+}
+
 function formatSummary(parts: string[]): string {
   if (parts.length === 0) return "Everything here is already saved.";
   const first = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
@@ -99,7 +114,7 @@ function SaveAsProfileInline({
                   id="save-profile-name"
                   type="text"
                   value={name}
-                  placeholder="e.g. Backend Engineer"
+                  placeholder="e.g. Operations Manager, Marketing Lead"
                   maxLength={100}
                   onChange={(e) => setName(e.target.value)}
                 />
@@ -213,7 +228,7 @@ function SaveOptionsInline({
                   id="save-opt-var-label"
                   type="text"
                   value={variationLabel}
-                  placeholder="e.g. Remote / EU"
+                  placeholder="e.g. Remote, Local, Consulting"
                   onChange={(e) => setVariationLabel(e.target.value)}
                 />
               </div>
@@ -313,9 +328,9 @@ export function SaveDetailsPanel({ data, disabled = false, onSaved }: SaveDetail
     >
       <div className="save-details-head">
         <div>
-          <h2 id="save-details-title">Save to My details</h2>
+          <h2 id="save-details-title">Save for future resumes</h2>
           <p className="section-hint">
-            Reuse what you entered here on future resumes.
+            {summarizeResumeContents(data)}
           </p>
         </div>
         <div className="save-details-actions">

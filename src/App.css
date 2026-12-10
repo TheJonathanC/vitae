@@ -3234,6 +3234,201 @@ h3 .tag {
   min-width: 0;
 }
 
+.tab-count {
+  margin-left: 5px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+/* Step bar for guided Tailor flow */
+.step-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--rule);
+  background-color: var(--chrome);
+}
+
+.step-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+
+.step-tab:hover {
+  color: var(--ink);
+  background-color: var(--chrome-2);
+}
+
+.step-tab.active {
+  color: var(--ink);
+  background-color: var(--paper);
+  border-color: var(--rule-strong);
+}
+
+.step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+  background-color: var(--chrome-2);
+  border-radius: 4px;
+}
+
+.step-tab.active .step-num {
+  color: var(--on-accent);
+  background-color: var(--accent);
+}
+
+.tailor-step-body {
+  display: grid;
+  gap: 14px;
+}
+
+.tailor-match-bar {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  background-color: var(--chrome);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.tailor-match-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.tailor-match-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-sm);
+}
+
+.match-progress {
+  width: 96px;
+  height: 6px;
+  background-color: var(--chrome-2);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.match-progress-fill {
+  height: 100%;
+  background-color: var(--accent);
+  border-radius: 3px;
+  transition: width 0.2s ease;
+}
+
+.tailor-keywords-drawer {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+
+.tailor-section-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  background-color: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.tailor-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tailor-section-head h3 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.tailor-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Profile cards in My details */
+.profile-cards {
+  display: grid;
+  gap: 10px;
+}
+
+.profile-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 14px;
+  background-color: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.profile-card-default {
+  background-color: var(--chrome);
+}
+
+.profile-card-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.profile-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.profile-card-title {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.profile-card-headline {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.profile-card-meta {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
 .save-details-card {
   margin: 28px 0 12px;
   padding: 18px 20px;

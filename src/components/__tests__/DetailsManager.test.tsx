@@ -95,11 +95,11 @@ describe("DetailsManager", () => {
   it("adds an experience with one bullet per line", async () => {
     const store: Store = { person: null, rows: [], profiles: [] };
     await open(store);
-    fireEvent.click(screen.getByRole("tab", { name: "Experience" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Experience/ }));
     fireEvent.click(screen.getByText("Add experience"));
     expect(screen.getByText("Save")).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Job title"), { target: { value: "Backend Engineer" } });
-    fireEvent.change(screen.getByLabelText("Company"), { target: { value: "Acme" } });
+    fireEvent.change(screen.getByLabelText("Organization / company"), { target: { value: "Acme" } });
     fireEvent.change(screen.getByLabelText("What you did"), { target: { value: "Cut latency 40%\n\n  Shipped billing API  \n" } });
     fireEvent.click(screen.getByText("Save"));
     expect(await screen.findByText("Backend Engineer · Acme")).toBeInTheDocument();
@@ -110,7 +110,7 @@ describe("DetailsManager", () => {
   it("edits an existing entry in place", async () => {
     const store: Store = { person: null, rows: [exp("e1", "Engineer", "Acme")], profiles: [] };
     await open(store);
-    fireEvent.click(screen.getByRole("tab", { name: "Experience" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Experience/ }));
     fireEvent.click(screen.getByLabelText("Edit Engineer · Acme"));
     fireEvent.change(screen.getByLabelText("Job title"), { target: { value: "Staff Engineer" } });
     fireEvent.click(screen.getByText("Save"));
@@ -122,7 +122,7 @@ describe("DetailsManager", () => {
   it("asks before deleting an entry", async () => {
     const store: Store = { person: null, rows: [exp("e1", "Engineer", "Acme")], profiles: [] };
     await open(store);
-    fireEvent.click(screen.getByRole("tab", { name: "Experience" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Experience/ }));
     fireEvent.click(screen.getByLabelText("Delete Engineer · Acme"));
     expect(store.rows).toHaveLength(1);
     fireEvent.click(screen.getByText("Confirm delete"));
@@ -132,7 +132,7 @@ describe("DetailsManager", () => {
   it("builds a profile from chosen library entries", async () => {
     const store: Store = { person: null, rows: [exp("e1", "Engineer", "Acme"), exp("e2", "Intern", "Beta")], profiles: [] };
     await open(store);
-    fireEvent.click(screen.getByRole("tab", { name: "Profiles" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Profiles/ }));
     fireEvent.click(screen.getByText("New profile"));
     expect(screen.getByText("Save profile")).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Profile name"), { target: { value: "Backend" } });
@@ -145,21 +145,21 @@ describe("DetailsManager", () => {
     expect(saved.experienceIds).toEqual(["e1"]);
   });
 
-  it("lets you pick a profile or variation in the top bar and load it into the open resume", async () => {
+  it("loads a saved profile from the Profiles tab into the open resume", async () => {
     const store: Store = {
       person: JSON.stringify({
         name: "Jane Doe",
-        title: "Software Engineer",
+        title: "Operations Lead",
         variations: [{ id: "pv-1", label: "Remote", location: "Remote" }],
       }),
-      rows: [exp("e1", "Engineer", "Acme"), exp("e2", "Intern", "Beta")],
+      rows: [exp("e1", "Operations Manager", "Acme"), exp("e2", "Coordinator", "Beta")],
       profiles: [
         {
           id: "p1",
-          name: "Backend",
+          name: "Operations",
           data: JSON.stringify({
             personalVariationId: "pv-1",
-            headline: "Backend Engineer",
+            headline: "Operations Manager",
             summary: "",
             experienceIds: ["e1"],
             projectIds: [],
@@ -174,12 +174,12 @@ describe("DetailsManager", () => {
     const onApply = vi.fn();
     await open(store, { currentDocumentTitle: "My Resume", onApplyToResume: onApply });
 
-    fireEvent.change(screen.getByLabelText("Profile"), { target: { value: "p1" } });
-    fireEvent.click(screen.getByTestId("btn-load-profile"));
+    fireEvent.click(screen.getByRole("tab", { name: /^Profiles/ }));
+    fireEvent.click(screen.getByLabelText("Load Operations into resume"));
 
     expect(onApply).toHaveBeenCalledTimes(1);
     const loaded = onApply.mock.calls[0][0];
-    expect(loaded.personal.title).toBe("Backend Engineer");
+    expect(loaded.personal.title).toBe("Operations Manager");
     expect(loaded.personal.location).toBe("Remote");
     expect(loaded.experience).toHaveLength(1);
     expect(loaded.experience[0].company).toBe("Acme");
@@ -227,22 +227,22 @@ describe("DetailsManager", () => {
     };
     await open(store);
 
-    fireEvent.click(screen.getByRole("tab", { name: "Certifications" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Certifications/ }));
     fireEvent.click(screen.getByText("Add certification"));
-    fireEvent.change(screen.getByLabelText("Certification name"), { target: { value: "AWS Solutions Architect" } });
+    fireEvent.change(screen.getByLabelText("Certification or license name"), { target: { value: "AWS Solutions Architect" } });
     fireEvent.change(screen.getByLabelText("Issuing organization"), { target: { value: "AWS" } });
     fireEvent.click(screen.getByText("Save"));
     expect(await screen.findByText("AWS Solutions Architect · AWS")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Education" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Education/ }));
     fireEvent.click(screen.getByText("Add education entry"));
-    fireEvent.change(screen.getByLabelText("Degree"), { target: { value: "B.S. CS" } });
+    fireEvent.change(screen.getByLabelText("Degree or program"), { target: { value: "B.S. CS" } });
     fireEvent.change(screen.getByLabelText("School"), { target: { value: "State U" } });
     expect(screen.getByLabelText(/Base education/)).toBeChecked();
     fireEvent.click(screen.getByText("Save"));
     expect(await screen.findByText("Base")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Profiles" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Profiles/ }));
     fireEvent.click(screen.getByText("New profile"));
     fireEvent.change(screen.getByLabelText("Profile name"), { target: { value: "Cloud" } });
     fireEvent.change(screen.getByLabelText("Personal details variation"), { target: { value: "pv-1" } });

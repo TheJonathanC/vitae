@@ -4,7 +4,7 @@ import { useDialog } from "../hooks/useDialog";
 import { useDetails } from "../hooks/useDetails";
 import { buildResumeData, defaultProfileSpec } from "../utils/library";
 import { getEmptyResumeData } from "../utils/templateEngine";
-import { ROLE_PRESETS, findRolePreset } from "../utils/rolePresets";
+import { ROLE_CATEGORIES, ROLE_PRESETS, findRolePreset } from "../utils/rolePresets";
 import {
   applyTargetPlan,
   buildTargetPlan,
@@ -257,11 +257,15 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
                         Everything I've saved ({v.label})
                       </option>
                     ))}
-                  {details.profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      Profile: {p.name}
-                    </option>
-                  ))}
+                  {details.profiles.length > 0 && (
+                    <optgroup label="Saved profiles">
+                      {details.profiles.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
                 {!hasDetails && !details.loading && (
                   <p className="field-hint">
@@ -286,10 +290,14 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
                       <label htmlFor="target-role">Role</label>
                       <select id="target-role" value={role} onChange={(e) => setRole(e.target.value)}>
                         <option value="">No specific role</option>
-                        {ROLE_PRESETS.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
+                        {ROLE_CATEGORIES.map((category) => (
+                          <optgroup key={category} label={category}>
+                            {ROLE_PRESETS.filter((p) => p.category === category).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
                       </select>
                     </div>
@@ -311,7 +319,7 @@ function NewDocumentDialog({ templates, onCreate, onCancel, onOpenDetails }: New
                         type="text"
                         value={headline}
                         onChange={(e) => setHeadline(e.target.value)}
-                        placeholder={profile?.headline || preset?.headline || "Backend Engineer"}
+                        placeholder={profile?.headline || preset?.headline || "e.g. Operations Manager, Registered Nurse"}
                       />
                     </div>
 
